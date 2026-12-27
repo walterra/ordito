@@ -66,6 +66,13 @@ html`
 - `fields.x.error` is one channel: client validation beats async validation beats server errors; a `422 { errors: {…} }` response patches it with zero mapping code.
 - `fields.x.dirty` is a version comparison — free, and it survives changed-then-reverted edits.
 
+## What v0.3 adds
+
+- **SSR/state resumability** — `renderToString`, plus `dehydrate`/`rehydrate`: snapshot the resource cache, restore it on the client, and the first render shows data with no pending flash.
+- **Binary columnar transport** — `encodeTable`/`decodeTable`: a tiny versioned wire format with zero-copy numeric columns and a documented Arrow mapping; the seam where a real Arrow adapter plugs in.
+- **Surfaces** — `surface()` canvas bindings redrawn by graph invalidation, not per-point bindings.
+- **Codemods** (dev tooling) — `tools/codemod` transforms React hooks to filament primitives mechanically and flags the rest with debt markers.
+
 ## What v0.2 adds
 
 - **Keyed lists** — `keyed(source, { key }, render)` reconciles by stable identity: surviving items keep the exact same DOM nodes (moved, never re-created), so focus, input state, and live bindings survive reorder/insert/delete; evicted items are disposed.
