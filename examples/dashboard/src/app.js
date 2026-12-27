@@ -407,7 +407,11 @@ function buildDashboard(decoded) {
     </div>
   `);
 
-  const spacerHeight = computed(() => `${filteredAll().length * ROW_H}px`);
+  // The style attribute binding sets cssText, so the declaration needs its
+  // property name — a bare "Npx" is invalid and silently dropped.
+  const spacerHeight = computed(
+    () => `height: ${filteredAll().length * ROW_H}px`,
+  );
 
   const tableScroll = html`
     <div class="table-wrap card">

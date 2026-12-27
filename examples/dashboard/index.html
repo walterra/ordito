@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ordito — NYC taxi crossfilter dashboard</title>
   <link rel="stylesheet" href="src/style.css" />
+  <!-- Empty inline icon: browsers otherwise request /favicon.ico, which the
+       demo server (correctly) 404s — noisy in console-error smoke tests. -->
+  <link rel="icon" href="data:," />
   <!-- No bundler: the import map points at the workspace build of
        @orditojs/core. server.mjs mounts /_core/ on packages/core/dist/
        (the repo root itself is never served — see server.mjs). -->
