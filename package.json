@@ -11,18 +11,24 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "src", "README.md", "CHANGELOG.md", "LICENSE"],
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=23.6"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "jsdom": "^26.0.0",
+    "jsdom": "^31.3.0",
     "typescript": "^5.9.0"
   }
 }
