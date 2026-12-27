@@ -88,3 +88,10 @@ export {
 // ssr
 export { renderToString } from "./ssr/render.ts";
 export { dehydrate, rehydrate } from "./ssr/payload.ts";
+export { hydrate } from "./ssr/hydrate.ts";
+
+// arrow
+export { arrowTable } from "./arrow/ipc.ts";
+
+// devtools
+export { startTracing, type Trace } from "./devtools/trace.ts";
