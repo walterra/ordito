@@ -44,8 +44,13 @@ test("renderToString: serializes attributes and text with escaping, round-trips 
   const view = html`<section id="main" data-x=${"<tag>"}>${"<&>"}<p>hi</p></section>`;
   const markup = renderToString(view);
 
-  // escaped in the output text (HTML serializer: & < > in text; & " in attrs)
-  assert.ok(markup.includes('data-x="<tag>"'), markup);
+  // escaped in the output text (HTML serializer: & < > in text). Attribute
+  // escaping of < > is spec-version-dependent (newer serializers escape it
+  // for XSS hardening); accept either form — the round-trip below is what matters.
+  assert.ok(
+    markup.includes('data-x="<tag>"') || markup.includes('data-x="&lt;tag&gt;"'),
+    markup,
+  );
   assert.ok(markup.includes("&lt;&amp;&gt;"), markup);
 
   // round-trip: parse the string back and compare structure
