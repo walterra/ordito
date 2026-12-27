@@ -1,0 +1,255 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { effect } from "../src/kernel/effect.ts";
+import {
+  resource,
+  invalidateResource,
+  type ResourceState,
+} from "../src/resource/resource.ts";
+import { clearResourceCache } from "../src/resource/cache.ts";
+
+/** Let all pending microtasks (fetch settles + effect flushes) run. */
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** A promise whose settlement the test controls. */
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test("resource: pending on first read, fresh after settle; effect re-runs", async () => {
+  const d = deferred<number>();
+  const r = resource(() => d.promise, { key: "p2f", now: () => 1000 });
+
+  const seen: Array<ResourceState<number>["status"]> = [];
+  effect(() => {
+    seen.push(r().status);
+  });
+
+  assert.equal(seen[0], "pending");
+  const state = r.peek();
+  assert.equal(state.status, "pending");
+  assert.equal(state.data, undefined);
+  assert.equal(state.updatedAt, 0);
+
+  d.resolve(42);
+  await tick();
+  assert.deepEqual(seen, ["pending", "fresh"]);
+  const fresh = r.peek();
+  assert.equal(fresh.status, "fresh");
+  assert.equal(fresh.data, 42);
+  assert.equal(fresh.updatedAt, 1000);
+  assert.equal(fresh.error, undefined);
+});
+
+test("resource: peek is untracked and does not trigger the first fetch", async () => {
+  let calls = 0;
+  const r = resource(() => {
+    calls += 1;
+    return calls;
+  }, { key: "peek-untracked" });
+  let runs = 0;
+  effect(() => {
+    runs += 1;
+    r.peek();
+  });
+  await tick();
+  assert.equal(runs, 1); // peek must not subscribe
+  assert.equal(calls, 0); // and must not kick off the fetch
+});
+
+test("resource: errored keeps last good data", async () => {
+  let n = 0;
+  const r = resource<number>(() => {
+    n += 1;
+    return n === 1 ? Promise.resolve(1) : Promise.reject(new Error("boom"));
+  }, { key: "err-keeps-data" });
+
+  r();
+  await tick();
+  assert.equal(r.peek().status, "fresh");
+
+  const settled = await r.refresh();
+  assert.equal(settled.status, "errored");
+  assert.equal(settled.data, 1); // SWR: prior data kept
+  assert.ok(settled.error instanceof Error);
+  assert.equal(r.peek().data, 1);
+  assert.equal(r.peek().error instanceof Error, true);
+});
+
+test("resource: same key dedupes — one fetcher call, shared state", async () => {
+  const d = deferred<string>();
+  let calls = 0;
+  const make = (): Promise<string> => {
+    calls += 1;
+    return d.promise;
+  };
+  const a = resource(make, { key: "shared", now: () => 1000 });
+  const b = resource(make, { key: "shared", now: () => 1000 });
+
+  assert.equal(a().status, "pending"); // tracked read starts the fetch
+  assert.equal(a.key, "shared");
+  assert.equal(b.key, "shared");
+  assert.equal(b().status, "pending"); // b joins a's inflight fetch
+
+  d.resolve("hello");
+  await tick();
+  assert.equal(calls, 1);
+  assert.equal(a.peek().data, "hello");
+  assert.equal(b.peek().data, "hello");
+  assert.equal(calls, 1);
+});
+
+test("resource: refresh aborts an inflight fetch; concurrent refreshes share one promise", async () => {
+  const signals: AbortSignal[] = [];
+  const gates: Array<(v: number) => void> = [];
+  const r = resource((signal) => {
+    signals.push(signal);
+    return new Promise<number>((resolve) => {
+      gates.push((v) => resolve(v));
+    });
+  }, { key: "abort-refresh" });
+
+  r(); // tracked read: auto fetch 1
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0]!.aborted, false);
+
+  const p1 = r.refresh(); // aborts the auto fetch, starts refresh fetch 2
+  const p2 = r.refresh(); // shares p1's promise
+  assert.equal(signals.length, 2);
+  assert.equal(signals[0]!.aborted, true);
+  assert.equal(signals[1]!.aborted, false);
+  assert.equal(p1, p2);
+
+  gates[0]!(999); // late settle of the aborted fetch must be ignored
+  gates[1]!(1);
+  const settled = await p1;
+  assert.equal(settled.status, "fresh");
+  assert.equal(settled.data, 1);
+  assert.equal(r.peek().data, 1);
+});
+
+test("resource: refresh keeps old data visible while revalidating", async () => {
+  const d = deferred<number>();
+  let n = 0;
+  const r = resource(() => {
+    n += 1;
+    return n === 1 ? Promise.resolve(1) : d.promise;
+  }, { key: "refresh-keeps-data" });
+
+  r();
+  await tick();
+  assert.equal(r.peek().data, 1);
+
+  const pending = r.refresh();
+  assert.equal(r.peek().data, 1); // old data still visible
+  assert.equal(r.peek().status, "fresh");
+
+  d.resolve(2);
+  await pending;
+  assert.equal(r.peek().data, 2);
+});
+
+test("resource: swr window — reads outside it go stale and trigger one background refresh", async () => {
+  let t = 1000;
+  let calls = 0;
+  const r = resource(() => {
+    calls += 1;
+    return Promise.resolve(calls);
+  }, { key: "swr", swr: 100, now: () => t });
+
+  r();
+  await tick();
+  assert.equal(r.peek().status, "fresh");
+  assert.equal(r.peek().updatedAt, 1000);
+
+  // Inside the window: fresh, no revalidation.
+  t = 1050;
+  assert.equal(r().status, "fresh");
+  assert.equal(calls, 1);
+
+  // Outside the window: stale + one background refresh (the second read must not double-fire).
+  t = 1200;
+  assert.equal(r().status, "stale");
+  assert.equal(r().status, "stale");
+  assert.equal(calls, 2);
+  await tick();
+  const settled = r.peek();
+  assert.equal(settled.status, "fresh");
+  assert.equal(settled.data, 2);
+  assert.equal(settled.updatedAt, 1200);
+
+  // Within the new window: fresh again.
+  t = 1250;
+  assert.equal(r().status, "fresh");
+  assert.equal(calls, 2);
+});
+
+test("resource: initialData seeds the entry as fresh", async () => {
+  let calls = 0;
+  const r = resource(() => {
+    calls += 1;
+    return Promise.resolve("fetched");
+  }, { key: "seeded", swr: 100, now: () => 500, initialData: "ssr" });
+
+  const state = r();
+  assert.equal(state.status, "fresh");
+  assert.equal(state.data, "ssr");
+  assert.equal(state.updatedAt, 500);
+  await tick();
+  assert.equal(calls, 0); // not outside the window: no fetch
+  assert.equal(r().data, "ssr");
+});
+
+test("invalidateResource: marks stale and revalidates in the background", async () => {
+  let calls = 0;
+  const r = resource(() => {
+    calls += 1;
+    return Promise.resolve(calls);
+  }, { key: "inv" });
+
+  r();
+  await tick();
+  assert.equal(r.peek().data, 1);
+
+  invalidateResource("inv");
+  assert.equal(r.peek().status, "stale");
+  await tick();
+  assert.equal(r.peek().status, "fresh");
+  assert.equal(r.peek().data, 2);
+
+  invalidateResource("does-not-exist"); // no-op
+});
+
+test("clearResourceCache: drops entries; a new resource with the same key refetches", async () => {
+  let calls = 0;
+  const r = resource(() => {
+    calls += 1;
+    return Promise.resolve(calls);
+  }, { key: "cleared" });
+
+  r();
+  await tick();
+  assert.equal(r.peek().data, 1);
+
+  clearResourceCache();
+  clearResourceCache(); // idempotent
+
+  const r2 = resource(() => {
+    calls += 1;
+    return Promise.resolve(calls * 10);
+  }, { key: "cleared" });
+  assert.equal(r2().status, "pending");
+  await tick();
+  assert.equal(r2.peek().data, 20);
+  assert.equal(calls, 2);
+});
