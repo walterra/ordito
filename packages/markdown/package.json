@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/markdown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "First-party markdown renderer for ordito: markdown() renders CommonMark + GFM (tables, strikethrough, task lists, autolinks) to TemplateResults via the unified stack react-markdown wraps internally. Sanitized by default; per-source compile cache.",
   "keywords": [
     "markdown",
