@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+### Patch Changes
+
+- [#2](https://github.com/walterra/ordito/pull/2) [`0a5d76d`](https://github.com/walterra/ordito/commit/0a5d76dcdd67326bb0da59a255838f075e8fcf79) - Add npm keywords for package-page discoverability, and adopt the changesets release pipeline (version PRs, OIDC trusted publishing with provenance, automated tags and GitHub releases) — matching the walterra/agent-tools release process.
+
 ## 0.3.0
 
 - **ssr**: `renderToString` (server-side DOM serialization) and `dehydrate`/`rehydrate` (resource-cache state resumability — a client restores cache entries and renders fresh with no pending flash; JSON payload, validated before applying).
