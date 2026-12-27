@@ -1,12 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { effect } from "../src/kernel/effect.ts";
 import { signal } from "../src/kernel/signal.ts";
 import { batch } from "../src/kernel/scheduler.ts";
 import { effectScope, type Scope } from "../src/kernel/scope.ts";
 import { html } from "../src/dom/template.ts";
 import { mount } from "../src/dom/mount.ts";
-import { portal, type PortalResult } from "../src/dom/portal.ts";
+import {
+  computeOverlayPosition,
+  overlay,
+  portal,
+  type OverlayMeasurement,
+  type OverlayPlacement,
+  type PortalResult,
+  type Rect,
+} from "../src/dom/portal.ts";
 
 // jsdom ships no types of its own; require it and type the small surface
 // these tests use. The DOM types come from TypeScript's default DOM lib.
@@ -188,4 +197,301 @@ test("two-way input inside a portal keeps focus after a signal update (same as i
 
   inTree();
   potted.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// overlay — placement math
+// ---------------------------------------------------------------------------
+
+const ANCHOR: Rect = { top: 100, left: 150, width: 200, height: 50 };
+const OVERLAY: Rect = { top: 0, left: 0, width: 120, height: 40 };
+const VIEWPORT: Rect = { top: 0, left: 0, width: 1000, height: 800 };
+
+test("computeOverlayPosition covers all placements (4 sides x 3 aligns)", () => {
+  // anchor: 150,100 200x50 -> right=350, bottom=150. overlay: 120x40.
+  const cases: Array<[OverlayPlacement, number, number, "top" | "bottom" | "left" | "right"]> = [
+    // vertical sides
+    ["top-start", 150, 60, "top"],
+    ["top", 190, 60, "top"],
+    ["top-end", 230, 60, "top"],
+    ["bottom-start", 150, 150, "bottom"],
+    ["bottom", 190, 150, "bottom"],
+    ["bottom-end", 230, 150, "bottom"],
+    // horizontal sides, centered on the anchor's 50px height
+    ["left-start", 30, 100, "left"],
+    ["left", 30, 105, "left"],
+    ["left-end", 30, 110, "left"],
+    ["right-start", 350, 100, "right"],
+    ["right", 350, 105, "right"],
+    ["right-end", 350, 110, "right"],
+  ];
+  for (const [placement, x, y, side] of cases) {
+    const pos = computeOverlayPosition(placement, ANCHOR, OVERLAY, VIEWPORT, 0, 0);
+    assert.deepEqual(
+      { x: pos.x, y: pos.y, side: pos.side },
+      { x, y, side },
+      `placement "${placement}"`,
+    );
+    assert.equal(pos.flipped, false, `placement "${placement}" must not flip`);
+  }
+});
+
+test("gap offsets the overlay along the main axis", () => {
+  const pos = computeOverlayPosition("bottom", ANCHOR, OVERLAY, VIEWPORT, 8, 0);
+  assert.equal(pos.y, 150 + 8);
+  const flipped = computeOverlayPosition(
+    "bottom",
+    { top: 760, left: 100, width: 200, height: 30 },
+    OVERLAY,
+    VIEWPORT,
+    8,
+    0,
+  );
+  // bottom has no room (790 + 8 + 40 > 800) -> flip to top.
+  assert.equal(flipped.flipped, true);
+  assert.equal(flipped.side, "top");
+  assert.equal(flipped.y, 760 - 40 - 8);
+});
+
+test("collision flips at the viewport edge; keeps the desired side when neither fits", () => {
+  // Near the bottom edge: bottom overflows, top has room -> flip.
+  const nearBottom = computeOverlayPosition(
+    "bottom",
+    { top: 760, left: 100, width: 200, height: 30 },
+    OVERLAY,
+    VIEWPORT,
+    0,
+    0,
+  );
+  assert.equal(nearBottom.flipped, true);
+  assert.equal(nearBottom.side, "top");
+
+  // Near the left edge: left overflows, right has room -> flip.
+  const nearLeft = computeOverlayPosition(
+    "left",
+    { top: 100, left: 10, width: 200, height: 50 },
+    OVERLAY,
+    VIEWPORT,
+    0,
+    0,
+  );
+  assert.equal(nearLeft.flipped, true);
+  assert.equal(nearLeft.side, "right");
+
+  // Neither side fits (overlay taller than the whole viewport gap): the
+  // desired side is kept and flagged as not flipped.
+  const nowhere = computeOverlayPosition(
+    "bottom",
+    { top: 790, left: 100, width: 200, height: 9 },
+    { top: 0, left: 0, width: 120, height: 900 },
+    VIEWPORT,
+    0,
+    0,
+  );
+  assert.equal(nowhere.flipped, false);
+  assert.equal(nowhere.side, "bottom");
+});
+
+test("the final position is clamped inside the padded boundary", () => {
+  // "bottom-start" on an anchor flush with the viewport's left edge would
+  // land at x=0; padding 8 shifts it inside on the cross axis.
+  const pos = computeOverlayPosition(
+    "bottom-start",
+    { top: 100, left: 0, width: 200, height: 50 },
+    OVERLAY,
+    VIEWPORT,
+    0,
+    8,
+  );
+  assert.equal(pos.x, 8);
+  assert.equal(pos.y, 150);
+  // A bottom-right overflow shifts back inside on both axes.
+  const corner = computeOverlayPosition(
+    "bottom-end",
+    { top: 700, left: 940, width: 50, height: 50 },
+    OVERLAY,
+    VIEWPORT,
+    0,
+    0,
+  );
+  assert.ok(corner.x + OVERLAY.width <= VIEWPORT.width);
+  assert.ok(corner.y + OVERLAY.height <= VIEWPORT.height);
+});
+
+// ---------------------------------------------------------------------------
+// overlay — DOM integration
+// ---------------------------------------------------------------------------
+
+/** The overlay element's inline style (overlay positions via CSSStyleDeclaration). */
+function style(el: Element): CSSStyleDeclaration {
+  return (el as HTMLElement).style;
+}
+
+/** Rects driven by the test; the measurement seam reads them. */
+interface Injected {
+  anchor: Rect;
+  overlayRect: Rect;
+  viewport: Rect;
+}
+
+function injectedEnv(): { env: Env; rects: Injected; anchor: Element } {
+  const env = setup();
+  const rects: Injected = {
+    anchor: { ...ANCHOR },
+    overlayRect: { ...OVERLAY },
+    viewport: { ...VIEWPORT },
+  };
+  const anchor = env.document.createElement("button");
+  anchor.textContent = "open";
+  env.host.appendChild(anchor);
+  return { env, rects, anchor };
+}
+
+function measureFrom(rects: Injected): () => OverlayMeasurement {
+  return () => ({
+    anchor: rects.anchor,
+    overlay: rects.overlayRect,
+    viewport: rects.viewport,
+  });
+}
+
+test("overlay positions content in the body from the injected rects", () => {
+  const { env, rects, anchor } = injectedEnv();
+  const result = overlay(anchor, html`<div class="menu">menu</div>`, {
+    placement: "bottom-start",
+    measure: measureFrom(rects),
+  });
+
+  // Content escaped the host and lives in the body, wrapped in one element.
+  assert.equal(env.host.textContent, "open");
+  assert.equal(result.element.parentNode, env.document.body);
+  assert.equal(result.element.textContent, "menu");
+  assert.equal(style(result.element).position, "fixed");
+  assert.equal(style(result.element).left, "150px");
+  assert.equal(style(result.element).top, "150px");
+  assert.deepEqual(result.position(), {
+    x: 150,
+    y: 150,
+    side: "bottom",
+    align: "start",
+    flipped: false,
+  });
+
+  result.dispose();
+  assert.equal(result.disposed, true);
+  assert.equal(result.element.parentNode, null);
+  assert.equal(env.document.body.querySelector(".menu"), null);
+});
+
+test("overlay flips at the viewport edge using the injected rects", () => {
+  const { env, rects, anchor } = injectedEnv();
+  const result = overlay(anchor, html`<div>tip</div>`, {
+    placement: "bottom",
+    measure: measureFrom(rects),
+  });
+  assert.equal(result.position()?.flipped, false);
+
+  rects.anchor = { top: 760, left: 100, width: 200, height: 30 };
+  env.window.dispatchEvent(new env.window.Event("resize"));
+  const pos = result.position();
+  assert.ok(pos !== null && pos.flipped);
+  assert.equal(pos.side, "top");
+  assert.equal(style(result.element).top, "720px");
+  result.dispose();
+});
+
+test("overlay repositions on scroll and resize, and stops after dispose", () => {
+  const { env, rects, anchor } = injectedEnv();
+  const result = overlay(anchor, html`<div>tip</div>`, {
+    placement: "top",
+    measure: measureFrom(rects),
+  });
+  assert.equal(style(result.element).top, "60px");
+
+  // Scroll anywhere (capture) repositions with fresh rects.
+  rects.anchor = { top: 300, left: 50, width: 100, height: 20 };
+  const scroller = env.document.createElement("div");
+  env.host.appendChild(scroller);
+  scroller.dispatchEvent(new env.window.Event("scroll"));
+  assert.equal(style(result.element).top, "260px");
+  // centered "top" on a 100px-wide anchor: 50 + (100 - 120) / 2 = 40
+  assert.equal(style(result.element).left, "40px");
+
+  // So does a window resize.
+  rects.anchor = { top: 400, left: 50, width: 100, height: 20 };
+  env.window.dispatchEvent(new env.window.Event("resize"));
+  assert.equal(style(result.element).top, "360px");
+
+  // After dispose the listeners are gone: fresh rects no longer move it.
+  result.dispose();
+  rects.anchor = { top: 10, left: 10, width: 100, height: 20 };
+  env.window.dispatchEvent(new env.window.Event("resize"));
+  scroller.dispatchEvent(new env.window.Event("scroll"));
+  assert.equal(style(result.element).top, "360px");
+});
+
+test("overlay repositions reactively when the measurement reads signals", () => {
+  const { env, rects, anchor } = injectedEnv();
+  const y = signal(100);
+  const result = overlay(anchor, html`<div>tip</div>`, {
+    placement: "bottom",
+    measure: () => ({
+      anchor: { top: y(), left: rects.anchor.left, width: rects.anchor.width, height: rects.anchor.height },
+      overlay: rects.overlayRect,
+      viewport: rects.viewport,
+    }),
+  });
+  assert.equal(style(result.element).top, "150px");
+  batch(() => y.set(200));
+  assert.equal(style(result.element).top, "250px");
+  // Disposing stops the effect: later writes move nothing.
+  result.dispose();
+  batch(() => y.set(500));
+  assert.equal(style(result.element).top, "250px");
+});
+
+test("popover end-to-end: anchor + overlay + portal open and close reactively", () => {
+  const { env, rects, anchor } = injectedEnv();
+  const open = signal(false);
+  const count = signal(0);
+
+  // The popover lifecycle lives in its own scope: an effect watches `open`
+  // and, while open, owns an overlay whose teardown is the effect cleanup.
+  const scope = effectScope();
+  scope.run(() => {
+    effect((onCleanup) => {
+      if (!open()) return;
+      const tip = overlay(
+        anchor,
+        html`<div class="popover">clicks: ${count}</div>`,
+        { placement: "bottom-start", measure: measureFrom(rects) },
+      );
+      assert.equal(tip.element.parentNode, env.document.body);
+      onCleanup(() => tip.dispose());
+    });
+  });
+
+  // not open: nothing portalled
+  assert.equal(env.document.body.querySelector(".popover"), null);
+
+  // open: the popover is portalled and positioned
+  batch(() => open.set(true));
+  const wrapper = env.document.body.querySelector("[data-o-overlay]") as Element;
+  assert.ok(wrapper !== null, "expected the overlay wrapper in the body");
+  assert.equal(wrapper.textContent, "clicks: 0");
+  assert.equal(style(wrapper).left, "150px");
+  assert.equal(style(wrapper).top, "150px");
+  const popover = wrapper.querySelector(".popover") as Element;
+  assert.ok(popover !== null, "expected the popover content inside the wrapper");
+
+  // reactive content inside the portal updates while open
+  batch(() => count.set(3));
+  assert.equal(popover.textContent, "clicks: 3");
+
+  // close: the effect cleanup tears the overlay down
+  batch(() => open.set(false));
+  assert.equal(env.document.body.querySelector(".popover"), null);
+
+  // scope disposal tears the rest down cleanly
+  scope.dispose();
 });

@@ -1,12 +1,22 @@
 /**
- * ordito dom — the portal primitive.
+ * ordito dom — the portal primitive and the overlay positioning helper.
  *
  * {@link portal} moves a template's already-rendered nodes into another part
  * of the document (default `document.body`) so content can escape overflow
  * and stacking contexts, while keeping every binding live: the nodes keep
  * their identity, effects keep writing into them, and disposal is wired into
  * the current kernel scope (plus callable explicitly).
+ *
+ * {@link overlay} is the first-party replacement for `@floating-ui` in the
+ * tooltip/popover/menu use cases: it portals the content and positions it
+ * against an anchor element — all twelve side/align placements, collision
+ * flipping at viewport edges, and repositioning on scroll/resize. All
+ * geometry math goes through an injectable `measure` seam (or the exported
+ * pure {@link computeOverlayPosition}), so tests run against injected rects
+ * even though `getBoundingClientRect` returns zeros in jsdom.
  */
+import { effect } from "../kernel/effect.ts";
+import { untrack } from "../kernel/signal.ts";
 import { getCurrentScope } from "../kernel/scope.ts";
 import type { TemplateResult } from "./template.ts";
 
@@ -76,6 +86,315 @@ export function portal(content: TemplateResult, options?: PortalOptions): Portal
   return {
     nodes,
     target,
+    dispose: teardown,
+    get disposed(): boolean {
+      return isDisposed;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// overlay positioning
+// ---------------------------------------------------------------------------
+
+/** A rectangle in viewport (or boundary) coordinates — the `getBoundingClientRect` shape. */
+export interface Rect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+/** The four sides an overlay can sit on, relative to its anchor. */
+export type OverlaySide = "top" | "bottom" | "left" | "right";
+
+/** Where the overlay aligns with the anchor along the cross axis. */
+export type OverlayAlign = "start" | "center" | "end";
+
+/**
+ * An anchor-relative placement: `"<side>"` (aligns center) or
+ * `"<side>-<align>"` — all twelve combinations, e.g. `"bottom-start"`,
+ * `"top-end"`, `"right-start"`.
+ */
+export type OverlayPlacement =
+  | OverlaySide
+  | `${OverlaySide}-${OverlayAlign}`;
+
+/** The three rectangles the placement math runs against. */
+export interface OverlayMeasurement {
+  /** The anchor's rect, in boundary coordinates. */
+  readonly anchor: Rect;
+  /** The overlay's own rect (its size), in boundary coordinates. */
+  readonly overlay: Rect;
+  /**
+   * The collision boundary — the viewport by default. An overlay is
+   * "inside" when its rect fits within this rect (inset by `padding`).
+   */
+  readonly viewport: Rect;
+}
+
+/** Options for {@link overlay}. */
+export interface OverlayOptions {
+  /** Placement relative to the anchor. Defaults to `"bottom"`. */
+  placement?: OverlayPlacement;
+  /** Gap between anchor and overlay along the main axis, in px. Default `0`. */
+  gap?: number;
+  /** Inset kept inside the collision boundary, in px. Default `0`. */
+  padding?: number;
+  /** Element the overlay content is portalled into. Default `document.body`. */
+  target?: Element;
+  /**
+   * CSS `position` applied to the overlay element. Defaults to `"fixed"`;
+   * use `"absolute"` when the overlay is positioned against a containing
+   * block rather than the viewport.
+   */
+  position?: "fixed" | "absolute";
+  /**
+   * The measurement seam: called before every placement (initial, on
+   * scroll/resize, and on every reactive dependency it reads through).
+   * The default reads `getBoundingClientRect()` on the anchor and overlay
+   * plus the window's viewport size; inject your own to drive the math
+   * from recorded rects (tests, virtual geometry, server measurements).
+   */
+  measure?: () => OverlayMeasurement;
+}
+
+/** The result of one placement computation. */
+export interface OverlayPosition {
+  /** The overlay's top coordinate in boundary space. */
+  readonly y: number;
+  /** The overlay's left coordinate in boundary space. */
+  readonly x: number;
+  /** The side actually used — the requested side, or its opposite after a flip. */
+  readonly side: OverlaySide;
+  /** The alignment actually applied. */
+  readonly align: OverlayAlign;
+  /** Whether the desired side was flipped to its opposite for collision. */
+  readonly flipped: boolean;
+}
+
+/** The opposite side of a placement's main axis. */
+const OPPOSITE: Record<OverlaySide, OverlaySide> = {
+  top: "bottom",
+  bottom: "top",
+  left: "right",
+  right: "left",
+};
+
+/** Does an overlay placed on `side` have room between the anchor edge and the boundary edge? */
+function hasRoom(
+  side: OverlaySide,
+  anchor: Rect,
+  overlay: Rect,
+  viewport: Rect,
+  gap: number,
+  padding: number,
+): boolean {
+  if (side === "bottom" || side === "top") {
+    const space =
+      side === "bottom"
+        ? viewport.top + viewport.height - padding - (anchor.top + anchor.height)
+        : anchor.top - (viewport.top + padding);
+    return space >= overlay.height + gap;
+  }
+  const space =
+    side === "right"
+      ? viewport.left + viewport.width - padding - (anchor.left + anchor.width)
+      : anchor.left - (viewport.left + padding);
+  return space >= overlay.width + gap;
+}
+
+/** Clamp `value` into `[min, max]`; the interval is left alone when it is empty. */
+function clamp(value: number, min: number, max: number): number {
+  if (min > max) return value;
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Pure placement math: given the desired placement and the three
+ * rectangles, compute the overlay's top-left corner in boundary space.
+ *
+ * Algorithm:
+ * 1. **Desired placement** — the overlay sits on the requested side, offset
+ *    by `gap` from the anchor edge, aligned `start`/`center`/`end` along
+ *    the cross axis.
+ * 2. **Collision flip** — if there is not room for the overlay between the
+ *    anchor edge on that side and the boundary edge (inset by `padding`),
+ *    the side flips to the opposite one when it has room; when neither
+ *    side fits, the desired side is kept (the overlay may overflow).
+ * 3. **Edge clamp** — the final position is shifted along both axes so the
+ *    overlay stays inside the boundary when it can (an overlay larger than
+ *    the boundary on an axis is left unclamped there).
+ *
+ * Exported so the math can be exercised (and reused) without a DOM.
+ */
+export function computeOverlayPosition(
+  placement: OverlayPlacement,
+  anchor: Rect,
+  overlay: Rect,
+  viewport: Rect,
+  gap: number,
+  padding: number,
+): OverlayPosition {
+  const parts = placement.split("-");
+  const side = (parts[0] ?? "bottom") as OverlaySide;
+  const align = (parts[1] ?? "center") as OverlayAlign;
+
+  const flipped = !hasRoom(side, anchor, overlay, viewport, gap, padding) &&
+    hasRoom(OPPOSITE[side], anchor, overlay, viewport, gap, padding);
+  const actual = flipped ? OPPOSITE[side] : side;
+
+  const vertical = actual === "top" || actual === "bottom";
+  let x: number;
+  let y: number;
+  if (vertical) {
+    y =
+      actual === "bottom"
+        ? anchor.top + anchor.height + gap
+        : anchor.top - overlay.height - gap;
+    if (align === "start") x = anchor.left;
+    else if (align === "end") x = anchor.left + anchor.width - overlay.width;
+    else x = anchor.left + (anchor.width - overlay.width) / 2;
+  } else {
+    x =
+      actual === "right"
+        ? anchor.left + anchor.width + gap
+        : anchor.left - overlay.width - gap;
+    if (align === "start") y = anchor.top;
+    else if (align === "end") y = anchor.top + anchor.height - overlay.height;
+    else y = anchor.top + (anchor.height - overlay.height) / 2;
+  }
+
+  const minX = viewport.left + padding;
+  const minY = viewport.top + padding;
+  const maxX = viewport.left + viewport.width - padding - overlay.width;
+  const maxY = viewport.top + viewport.height - padding - overlay.height;
+  return {
+    x: clamp(x, minX, maxX),
+    y: clamp(y, minY, maxY),
+    side: actual,
+    align,
+    flipped,
+  };
+}
+
+/** The overlay node handle plus positioning lifecycle. */
+export interface OverlayResult {
+  /**
+   * The positioned overlay element — the portalled content is wrapped in
+   * it and all styles (`position`, `left`, `top`) are applied to it. It
+   * carries the `data-o-overlay` attribute so stylesheets and tests can
+   * find it.
+   */
+  readonly element: Element;
+  /** The top-level content nodes moved into the overlay element. */
+  readonly nodes: readonly Node[];
+  /** The last computed placement, or `null` before the first computation. */
+  position(): OverlayPosition | null;
+  /**
+   * Tear the overlay down: detach the scroll/resize listeners, dispose the
+   * portal (content effects stop, nodes removed) and remove the overlay
+   * element. Idempotent.
+   */
+  dispose(): void;
+  /** Whether {@link OverlayResult.dispose} has run. */
+  readonly disposed: boolean;
+}
+
+/** Copy the fields the math needs off any `DOMRect`-like object. */
+function rectOf(rect: DOMRect): Rect {
+  return { top: rect.top, left: rect.left, width: rect.width, height: rect.height };
+}
+
+/**
+ * Position `content` against `anchor`: the content is portalled into
+ * `options.target` (default `document.body`) and the wrapper is placed
+ * anchor-relative — `options.placement` (default `"bottom"`), with collision
+ * flipping at viewport edges and repositioning on every scroll and resize.
+ *
+ * Geometry: every placement goes through {@link computeOverlayPosition},
+ * fed by `options.measure` — the injectable measurement seam. The default
+ * reads `getBoundingClientRect()` on the anchor and the overlay plus the
+ * window's viewport size. Because the computation runs inside an `effect`,
+ * a `measure` that reads signals repositions reactively on changes;
+ * scroll/resize listeners reposition imperatively otherwise. Both listeners
+ * and all effects are removed when the overlay is disposed (explicitly, or
+ * with the current kernel scope).
+ */
+export function overlay(
+  anchor: Element,
+  content: TemplateResult,
+  options?: OverlayOptions,
+): OverlayResult {
+  const doc = anchor.ownerDocument ?? document;
+  const target = options?.target ?? doc.body;
+  const placement = options?.placement ?? "bottom";
+  const gap = options?.gap ?? 0;
+  const padding = options?.padding ?? 0;
+  const mode = options?.position ?? "fixed";
+  const measure =
+    options?.measure ??
+    ((): OverlayMeasurement => {
+      const view = doc.defaultView;
+      return {
+        anchor: rectOf(anchor.getBoundingClientRect()),
+        overlay: rectOf(element.getBoundingClientRect()),
+        viewport: {
+          top: 0,
+          left: 0,
+          width: view?.innerWidth ?? 0,
+          height: view?.innerHeight ?? 0,
+        },
+      };
+    });
+
+  // The overlay element wraps the portalled content so every top-level
+  // node is positioned as one unit.
+  const element = doc.createElement("div");
+  element.setAttribute("data-o-overlay", "");
+  element.style.position = mode;
+  const handle = portal(content, { target: element });
+  target.appendChild(element);
+
+  let last: OverlayPosition | null = null;
+  const reposition = (): void => {
+    const m = measure();
+    last = computeOverlayPosition(placement, m.anchor, m.overlay, m.viewport, gap, padding);
+    element.style.left = `${last.x}px`;
+    element.style.top = `${last.y}px`;
+  };
+
+  // Reactive path: the computation runs in an effect, so a `measure` that
+  // reads signals repositions on changes (batched by the scheduler).
+  const tracker = effect(reposition);
+
+  // Imperative path: any scroll (capture, so scrolls of any ancestor
+  // count) and window resize repositions. Reads stay untracked — only the
+  // effect above owns the reactive graph.
+  const win = doc.defaultView;
+  const onActivity = (): void => {
+    untrack(reposition);
+  };
+  win?.addEventListener("scroll", onActivity, true);
+  win?.addEventListener("resize", onActivity);
+
+  let isDisposed = false;
+  const teardown = (): void => {
+    if (isDisposed) return;
+    isDisposed = true;
+    win?.removeEventListener("scroll", onActivity, true);
+    win?.removeEventListener("resize", onActivity);
+    tracker.dispose();
+    handle.dispose();
+    element.parentNode?.removeChild(element);
+  };
+
+  getCurrentScope()?.onDispose(teardown);
+
+  return {
+    element,
+    nodes: handle.nodes,
+    position: (): OverlayPosition | null => last,
     dispose: teardown,
     get disposed(): boolean {
       return isDisposed;
