@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { signal } from "../src/kernel/signal.ts";
+import { signal, computed } from "../src/kernel/signal.ts";
 import { batch } from "../src/kernel/scheduler.ts";
 import { html, type TemplateResult } from "../src/dom/template.ts";
 import { component, mount } from "../src/dom/mount.ts";
@@ -205,4 +205,51 @@ test("component() is an identity wrapper and composes with mount", () => {
   dispose();
   batch(() => count.set(4));
   assert.equal(env.host.textContent, "3");
+});
+// --- lifecycle ownership (integration review) ---
+
+test("disposal cascades: parent template disposes nested templates", () => {
+  const { document, host } = setup();
+  const inner = signal("a");
+  const nested = html`<p>${inner}</p>`;
+  const parent = html`<div>${nested}</div>`;
+  mount(parent, host);
+  assert.equal(host.querySelector("p")?.textContent, "a");
+  parent.dispose();
+  inner.set("b");
+  // the nested binding was torn down with the parent: no update, no error
+  return new Promise((resolve) =>
+    queueMicrotask(() => {
+      assert.equal(host.querySelector("p")?.textContent, "a");
+      resolve();
+    }),
+  );
+});
+
+test("list re-render disposes replaced TemplateResult items", async () => {
+  const { document, host } = setup();
+  const data = signal([{ id: "1", label: "a" }]);
+  let disposed = 0;
+  const rows = computed(() =>
+    data().map((row) => {
+      const inner = html`<li>${row.label}</li>`;
+      const originalDispose = inner.dispose;
+      return {
+        fragment: inner.fragment,
+        dispose: (): void => {
+          disposed += 1;
+          originalDispose();
+        },
+      };
+    }),
+  );
+  const view = html`<ul>${rows}</ul>`;
+  mount(view, host);
+  assert.equal(host.querySelectorAll("li").length, 1);
+  data.set([{ id: "1", label: "a" }, { id: "2", label: "b" }]);
+  await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
+  assert.equal(host.querySelectorAll("li").length, 2);
+  assert.ok(disposed >= 1, "the replaced item's template was disposed");
+  view.dispose();
+  assert.ok(disposed >= 2, "the current item's template is disposed with the view");
 });

@@ -196,6 +196,9 @@ function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
  * Render a list of items (primitives or TemplateResults) at `marker`,
  * re-rendering the whole list whenever `source` changes.
  *
+ * Nested TemplateResults are owned by the list: they are disposed when the
+ * list re-renders and when the owning scope is disposed.
+ *
  * v0.1 limitation: there is no keyed diffing — every change replaces all
  * rendered nodes, so item identity (and any state held in them) is lost.
  */
@@ -203,16 +206,19 @@ function bindList(
   marker: Text,
   items: readonly unknown[],
   source: Reactive | null,
+  owned: TemplateResult[],
 ): void {
   let rendered: Node[] = [];
   const render = (list: readonly unknown[]): void => {
     const parent = marker.parentNode;
     for (const node of rendered) parent?.removeChild(node);
+    for (const nested of owned.splice(0)) nested.dispose();
     rendered = [];
     if (parent === null) return;
     const fresh: Node[] = [];
     for (const item of list) {
       if (isTemplateResult(item)) {
+        owned.push(item);
         for (const child of [...item.fragment.childNodes]) fresh.push(child);
       } else {
         fresh.push(document.createTextNode(String(item)));
@@ -276,14 +282,14 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
   }
 }
 
-function applyText(slot: TextSlot, values: readonly unknown[]): void {
+function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateResult[]): void {
   const { marker } = slot;
   const value = values[slot.index];
   if (isReactive(value)) {
     // A reactive slot is either a list (signal/computed of an array) or a
     // text binding; the current value decides which, once.
     if (Array.isArray(value.peek())) {
-      bindList(marker, value.peek() as readonly unknown[], value);
+      bindList(marker, value.peek() as readonly unknown[], value, owned);
     } else {
       effect(() => {
         marker.textContent = String(value());
@@ -297,6 +303,7 @@ function applyText(slot: TextSlot, values: readonly unknown[]): void {
     );
   }
   if (isTemplateResult(value)) {
+    owned.push(value);
     const parent = marker.parentNode;
     if (parent !== null) {
       parent.insertBefore(value.fragment, marker);
@@ -305,7 +312,7 @@ function applyText(slot: TextSlot, values: readonly unknown[]): void {
     return;
   }
   if (Array.isArray(value)) {
-    bindList(marker, value, null);
+    bindList(marker, value, null, owned);
     return;
   }
   marker.textContent = String(value);
@@ -321,11 +328,11 @@ function applyText(slot: TextSlot, values: readonly unknown[]): void {
  *    two-way (DOM property + "input" write-back through `signal.set`).
  * 2. Plain function — event listener on an `on*` attribute (`onclick` →
  *    `click`); removed on dispose. In text position this throws.
- * 3. TemplateResult — its nodes are inserted here (adopted; the nested
- *    result keeps its own scope and disposal).
+ * 3. TemplateResult — its nodes are inserted here; disposal cascades:
+ *    disposing the parent template disposes every nested one.
  * 4. Array — list rendering; re-renders the whole list when a signal of an
  *    array changes (no keyed diffing — see module docs). Plain arrays render
- *    once.
+ *    once. List items that are TemplateResults are disposed with the list.
  * 5. Anything else — `String(value)` in text position; attribute value in
  *    attribute position (`undefined`/`null` remove the attribute).
  */
@@ -338,8 +345,13 @@ export function html(
     return scope.run(() => {
       const fragment = cloneSkeleton(strings);
       const { attrs, texts } = collectSlots(fragment);
+      /** Nested TemplateResults owned by this one; disposed with it. */
+      const owned: TemplateResult[] = [];
+      scope.onDispose(() => {
+        for (const nested of owned.splice(0)) nested.dispose();
+      });
       for (const slot of attrs) applyAttr(slot, values, scope);
-      for (const slot of texts) applyText(slot, values);
+      for (const slot of texts) applyText(slot, values, owned);
       return { fragment, dispose: () => scope.dispose() };
     });
   } catch (error) {
