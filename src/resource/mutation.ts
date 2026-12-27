@@ -5,9 +5,26 @@
  */
 
 import { signal } from "../kernel/signal.ts";
-import type { Resource } from "./resource.ts";
+import { applyOptimisticWrite, peekEntry, rollbackOptimisticWrite } from "./cache.ts";
+import type { Resource, ResourceState } from "./resource.ts";
 
 let nextId = 0;
+
+/**
+ * The optimistic write API handed to a mutation()'s `optimistic` hook.
+ */
+export interface OptimisticContext {
+  /**
+   * Write `patcher(previous)` into the cache entry under the exact `key`,
+   * waking readers immediately — dependent UI sees the new value before the
+   * server responds. The state under `key` is snapshotted on the run's first
+   * write to it and restored (rolled back) if the mutation fails.
+   *
+   * When no entry exists for `key`, a provisional entry is created (status
+   * "pending", patched data visible immediately); see updateResource().
+   */
+  update<T>(key: string, patcher: (previous: T | undefined) => T | undefined): void;
+}
 
 /** Options for mutation(). */
 export interface MutationOptions<I> {
@@ -17,14 +34,41 @@ export interface MutationOptions<I> {
   onPending?: (pending: boolean) => void;
   /** Stable identity (auto-generated when omitted). */
   key?: string;
+  /**
+   * Called synchronously when the run starts, before `fn`, with the
+   * optimistic write context. Writes made through `ctx.update` land in the
+   * cache immediately (UI toggles flip before the server answers) and are
+   * snapshotted for rollback.
+   *
+   * On success the normal invalidation flow reconciles: resources in
+   * `invalidates` revalidate and their fetches settle over the optimistic
+   * values with server truth — the optimistic value stays visible until the
+   * fresh data settles, so nothing flickers, and no optimistic field is
+   * clobbered before the server has spoken. On failure, every write of the
+   * run is rolled back to the snapshot taken at the run's start.
+   *
+   * Concurrent runs compose independently: each run snapshots a key on its
+   * first write to it, so a rollback restores the state as of the failing
+   * run's start — including optimistic values written by concurrent runs
+   * that started later. Last-writer semantics apply to the same key: the
+   * latest write wins, and a rollback is itself a write — when an earlier
+   * run fails after a later run has written the key, the earlier run's
+   * rollback overwrites the later run's value.
+   *
+   * Note: on success only resources listed in `invalidates` revalidate;
+   * optimistically written keys that are not invalidated keep their
+   * optimistic value until something else revalidates them.
+   */
+  optimistic?: (input: I, ctx: OptimisticContext) => void;
 }
 
 /** A mutation with a tracked pending read. */
 export interface Mutation<I, O> {
   /**
    * Await `fn(input)`; on success fire `invalidates` and resolve with the
-   * output. On failure the error rethrows and nothing is invalidated.
-   * Concurrent runs are allowed.
+   * output. On failure the error rethrows and nothing is invalidated; if an
+   * `optimistic` hook wrote anything during this run, all of its writes are
+   * rolled back to their pre-run snapshots. Concurrent runs are allowed.
    */
   run(input: I): Promise<O>;
   /** Tracked read of the pending flag. */
@@ -51,11 +95,29 @@ export function mutation<I, O = void>(
       options.onPending?.(true);
     }
     active += 1;
+    // Pre-write snapshot of each key this run writes, taken on the run's
+    // first write to that key, so concurrent runs compose: rollback restores
+    // the state as of this run's start, not the original baseline.
+    const snapshots = new Map<string, ResourceState<unknown> | undefined>();
+    const ctx: OptimisticContext = {
+      update<T>(key: string, patcher: (previous: T | undefined) => T | undefined): void {
+        if (!snapshots.has(key)) {
+          snapshots.set(key, peekEntry(key)?.stateSignal.peek() as ResourceState<unknown> | undefined);
+        }
+        applyOptimisticWrite(key, patcher);
+      },
+    };
     try {
+      options.optimistic?.(input, ctx);
       const output = await fn(input);
       // SWR revalidation; refresh() resolves (never rejects) with the settled state.
       for (const res of options.invalidates ?? []) void res.refresh();
       return output;
+    } catch (error) {
+      // Roll back every optimistic write of this run (last-writer semantics
+      // apply to rollbacks too — see the `optimistic` option docs).
+      for (const [key, snapshot] of snapshots) rollbackOptimisticWrite(key, snapshot);
+      throw error;
     } finally {
       active -= 1;
       if (active === 0) {

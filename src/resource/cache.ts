@@ -91,6 +91,59 @@ export function snapshotEntries(): SnapshotEntry[] {
 }
 
 /**
+ * Apply a data write to the entry for `key` and wake its dependents: the
+ * patched value becomes the entry's data, stamped with a new kernel version.
+ *
+ * When the entry exists, the write pins its status to "fresh" (an optimistic
+ * value renders even if the entry was stale or errored) and leaves `updatedAt`
+ * untouched — a client-side write is not a server settle. When the entry does
+ * not exist, a provisional entry is created instead: the patched data is set
+ * immediately, but the status stays "pending" and `updatedAt` stays 0, so a
+ * resource() that later joins this key triggers its real fetch on first read
+ * and the server truth takes over.
+ *
+ * Returns the state captured immediately before the write — `undefined` when
+ * the entry did not exist — for rollback via {@link rollbackOptimisticWrite}.
+ */
+export function applyOptimisticWrite<T>(
+  key: string,
+  patcher: (previous: T | undefined) => T | undefined,
+): ResourceState<T> | undefined {
+  const existing = peekEntry(key) as CacheEntry<T> | undefined;
+  if (existing === undefined) {
+    const entry = getEntry<T>(key, { status: "pending", data: undefined, error: undefined, updatedAt: 0 });
+    entry.stateSignal.set({ status: "pending", data: patcher(undefined), error: undefined, updatedAt: 0 });
+    return undefined;
+  }
+  const previous = existing.stateSignal.peek();
+  existing.stateSignal.set({
+    status: "fresh",
+    data: patcher(previous.data),
+    error: undefined,
+    updatedAt: previous.updatedAt,
+  });
+  return previous as ResourceState<T>;
+}
+
+/**
+ * Undo a write applied by {@link applyOptimisticWrite}: the state captured
+ * before that write is restored (the entry stays registered, so resources that
+ * joined it keep the same entry object). When `previous` is undefined — the
+ * entry was provisional, created by the write itself — the entry is reset to
+ * an empty "pending" state.
+ */
+export function rollbackOptimisticWrite<T>(
+  key: string,
+  previous: ResourceState<T> | undefined,
+): void {
+  const entry = peekEntry(key);
+  if (entry === undefined) return;
+  entry.stateSignal.set(
+    previous ?? { status: "pending", data: undefined, error: undefined, updatedAt: 0 },
+  );
+}
+
+/**
  * Restore `state` into the entry for `key` as if it had just settled
  * successfully: the entry lands fresh with the given data and updatedAt and
  * no inflight fetch. Any existing entry for the key is replaced (its inflight

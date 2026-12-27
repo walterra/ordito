@@ -8,7 +8,7 @@
  * has passed.
  */
 
-import { getEntry, peekEntry, type CacheEntry } from "./cache.ts";
+import { applyOptimisticWrite, getEntry, peekEntry, type CacheEntry } from "./cache.ts";
 
 let nextId = 0;
 
@@ -154,6 +154,35 @@ export function resource<T>(
   Object.defineProperty(api, "key", { value: key, enumerable: true });
   entry.refetch = refresh;
   return api;
+}
+
+/**
+ * Write a value into the cache registry under the exact `key`: `patcher` is
+ * called with the entry's current data (or `undefined` when there is none)
+ * and its result becomes the entry's new data. The write stamps a new kernel
+ * version on the entry and wakes tracked readers (effects re-run on the next
+ * scheduler flush).
+ *
+ * When the entry exists, the write pins its status to "fresh" so the new
+ * value renders even if the entry was stale or errored, and leaves
+ * `updatedAt` untouched — a client-side write is not a server settle.
+ *
+ * When no entry exists yet under `key`, a provisional entry is created: the
+ * patched data is set immediately, but the status stays "pending" and
+ * `updatedAt` stays 0. A later resource() call with the same key joins this
+ * entry, and its first read triggers the real fetch, after which the server
+ * truth takes over.
+ *
+ * Writes made inside a mutation()'s `optimistic` hook are snapshotted and
+ * rolled back automatically on failure. A standalone call here is never
+ * rolled back — use it for writes you mean to keep (seeding, placeholders),
+ * or pair it with your own bookkeeping.
+ */
+export function updateResource<T>(
+  key: string,
+  patcher: (previous: T | undefined) => T | undefined,
+): void {
+  applyOptimisticWrite<T>(key, patcher);
 }
 
 /**
