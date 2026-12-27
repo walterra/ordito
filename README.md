@@ -39,6 +39,9 @@ Three layers, one graph:
 | **Dom** | `html` tagged templates compiled at runtime into fine-grained bindings — no vDOM, no diffing. Two-way inputs, `on*` listeners, nested templates, list rendering. Every binding lives in a kernel scope; `dispose()` tears it all down. | `html`, `component`, `mount`, `keyed` |
 | **Compiler** | Parse markup once into a program IR (pure string work), instantiate with identical binding semantics — no DOM during parsing. | `compile`, `parseMarkup` |
 | **Data** | Columnar tables as versioned handles; borrowed columns, zero-copy slices, lazy query plans with a first-party engine. | `table`, `query` |
+| **SSR** | String rendering, resource-cache state resumability (`dehydrate`/`rehydrate`), and DOM-adopt hydration that wires bindings onto server markup while preserving node identity. | `renderToString`, `dehydrate`, `rehydrate`, `hydrate` |
+| **Arrow / IPC** | A first-party Arrow IPC stream reader producing zero-copy tables, and a versioned binary wire format (`encodeTable`/`decodeTable`) with zero-copy numeric columns for worker/transport boundaries. | `arrowTable`, `encodeTable`, `decodeTable`, `roundTripTable` |
+| **Devtools** | Effect-run and DOM-write counters making "changing X wakes exactly {Y}" a testable assertion; zero overhead when no trace is active. | `startTracing` |
 
 ## Binding rules (the whole contract)
 
@@ -47,8 +50,35 @@ An interpolated value in `html` is, by context:
 1. **Signal/Computed** → reactive binding (text: `textContent`; attribute: set/remove; `<input value>`/`<textarea value>`: two-way).
 2. **Plain function** → event listener on `on*` attributes (`onclick` → `click`).
 3. **TemplateResult** → nested insertion.
-4. **Array** → list rendering (whole-list update in v0.1; keyed diffing is on the roadmap).
+4. **Array** → list rendering. For lists that change over time, use `keyed(source, { key }, render)` to reconcile by stable identity — surviving items keep the exact same DOM nodes (moved, never re-created), so focus, input state, and live bindings survive reorder/insert/delete.
 5. **Anything else** → `String(value)`.
+
+## Server rendering
+
+```ts
+// Server
+const payload = dehydrate();            // snapshot the resource cache
+const markup = renderToString(view);    // data already present — no pending flash
+
+// Client
+rehydrate(payload);                     // restore cache state
+const dispose = hydrate(root, () => view); // bind onto the existing markup,
+                                           // node identity preserved, mismatch throws
+```
+
+`hydrate()` reuses the server's elements: signals, two-way inputs, and listeners are live immediately, and structural mismatch throws a clear error instead of silently re-rendering.
+
+## Data on the wire
+
+- `table()` / `query()` — the columnar in-memory contract: borrowed columns, zero-copy `slice()` views, lazy plans.
+- `arrowTable(bytes)` — decode an Arrow IPC stream (primitive types, validity bitmaps, multi-batch append) into a `Table`; numeric columns are typed-array views into the input buffer. Dictionary-encoded fields are not yet supported.
+- `encodeTable` / `decodeTable` / `roundTripTable` — ordito's own versioned binary wire format: zero-copy numeric columns, bool validity bitmaps, and a documented Arrow mapping for the transport seam between workers/servers.
+
+## Also in the box
+
+- **Canvas surfaces** — `surface()` bindings redrawn by graph invalidation, not per-point listeners.
+- **Codemods** (dev tooling) — `tools/codemod` mechanically transforms React hooks to ordito primitives and flags the rest with debt markers.
+- **Graph tracing** — `startTracing()` counts effect runs per effect and DOM mutation records; assert that changing one signal wakes exactly the effects that read it.
 
 ## Forms in 30 seconds
 
@@ -66,30 +96,21 @@ html`
 - `fields.x.error` is one channel: client validation beats async validation beats server errors; a `422 { errors: {…} }` response patches it with zero mapping code.
 - `fields.x.dirty` is a version comparison — free, and it survives changed-then-reverted edits.
 
-## What v0.3 adds
+## Known limits
 
-- **SSR/state resumability** — `renderToString`, plus `dehydrate`/`rehydrate`: snapshot the resource cache, restore it on the client, and the first render shows data with no pending flash.
-- **Binary columnar transport** — `encodeTable`/`decodeTable`: a tiny versioned wire format with zero-copy numeric columns and a documented Arrow mapping; the seam where a real Arrow adapter plugs in.
-- **Surfaces** — `surface()` canvas bindings redrawn by graph invalidation, not per-point bindings.
-- **Codemods** (dev tooling) — `tools/codemod` transforms React hooks to ordito primitives mechanically and flags the rest with debt markers.
-
-## What v0.2 adds
-
-- **Keyed lists** — `keyed(source, { key }, render)` reconciles by stable identity: surviving items keep the exact same DOM nodes (moved, never re-created), so focus, input state, and live bindings survive reorder/insert/delete; evicted items are disposed.
-- **Template compiler** — `compile(markup)` parses markup once with a pure string parser (no DOM during parsing) and returns a factory with identical binding semantics to `html`; `parseMarkup` exposes the program IR.
-- **Columnar data plane** — `table()` wraps columnar data as versioned handles with borrowed (zero-copy) columns and slice views; `query()` composes lazy plans (`where/select/orderBy/limit/aggregate`) executed by a first-party engine, with `window()` short-circuiting past the requested rows. This is the Arrow-shaped contract: the Arrow IPC adapter plugs in behind `table()` without touching the graph.
-
-## What v0.2 deliberately does *not* do yet
-
-SSR/resumability, the Arrow IPC adapter proper (`@orditojs/arrow`), React interop and codemods, and canvas/`surface` bindings. The runtime `html` path still re-renders whole (unkeyed) arrays — use `keyed` for lists that change.
+- Unkeyed `html` array interpolation re-renders the whole list on change — use `keyed` for lists that change.
+- Template compilation is runtime, not build-time (no compiler step required, by design).
+- `hydrate()` reuses the server's markup: structural mismatch throws; it never silently falls back to a client render.
+- Arrow support covers primitive types and utf8; dictionary-encoded fields throw until v0.5.
 
 ## Development
 
 ```sh
-npm install        # dev deps only: typescript, jsdom, @types/node
+npm install        # dev deps only: typescript, jsdom, changesets
 npm test           # node --test (Node ≥ 23.6 runs the .ts sources natively)
 npm run typecheck  # tsc --noEmit over src + test + examples
 npm run build      # emits dist/ (ESM + d.ts)
+npx changeset      # add a changeset to any PR that changes shipped behavior
 ```
 
 ## License
