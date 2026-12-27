@@ -474,3 +474,213 @@
   outline: 2px solid var(--oc-color-focus);
   outline-offset: 2px;
 }
+/* --- chat kit ------------------------------------------------------------- */
+
+.oc-chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.oc-chat__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--oc-space-3);
+  padding: var(--oc-space-4);
+  overflow-y: auto;
+  font-family: var(--oc-font-family);
+  background: var(--oc-color-bg);
+}
+
+.oc-chat__msg {
+  max-width: 80%;
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text);
+  background: var(--oc-color-surface);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+}
+
+.oc-chat__msg--user {
+  align-self: flex-end;
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-primary);
+  border-color: transparent;
+}
+
+.oc-chat__msg--assistant {
+  align-self: flex-start;
+}
+
+.oc-chat__content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.oc-chat-jump {
+  position: absolute;
+  bottom: var(--oc-space-4);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--oc-space-1) var(--oc-space-3);
+  font-size: var(--oc-font-size-sm);
+  background: var(--oc-color-bg);
+  border-color: var(--oc-color-border);
+  border-radius: var(--oc-radius-full);
+  box-shadow: var(--oc-shadow);
+}
+
+/* --- composer -------------------------------------------------------------- */
+
+.oc-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--oc-space-2);
+  padding: var(--oc-space-2);
+  font-family: var(--oc-font-family);
+  background: var(--oc-color-bg);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+}
+
+.oc-composer__input {
+  flex: 1;
+  min-height: 2.5rem;
+  max-height: 12rem;
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-family: var(--oc-font-family);
+  font-size: var(--oc-font-size-base);
+  line-height: 1.4;
+  color: var(--oc-color-text);
+  background: transparent;
+  border: 0;
+  resize: none;
+  overflow-y: auto;
+}
+
+.oc-composer__input:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: -2px;
+}
+
+/* --- tool card -------------------------------------------------------------- */
+
+.oc-tool {
+  font-family: var(--oc-font-family);
+  background: var(--oc-color-bg);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+  overflow: hidden;
+}
+
+.oc-tool__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oc-space-2);
+  padding: var(--oc-space-1) var(--oc-space-2);
+  background: var(--oc-color-surface);
+}
+
+.oc-tool__toggle {
+  flex: 1;
+  justify-content: flex-start;
+  padding: var(--oc-space-1) var(--oc-space-2);
+}
+
+.oc-tool__name {
+  font-size: var(--oc-font-size-sm);
+  font-weight: 600;
+  color: var(--oc-color-text);
+}
+
+.oc-tool__chevron {
+  color: var(--oc-color-text-muted);
+}
+
+.oc-tool__badge {
+  padding: 0.125rem var(--oc-space-2);
+  font-size: var(--oc-font-size-sm);
+  font-weight: 500;
+  color: var(--oc-color-text-muted);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius-full);
+}
+
+.oc-tool__badge--running {
+  color: var(--oc-color-info);
+  border-color: currentColor;
+}
+
+.oc-tool__badge--done {
+  color: var(--oc-color-success);
+  border-color: currentColor;
+}
+
+.oc-tool__badge--errored {
+  color: var(--oc-color-danger);
+  border-color: currentColor;
+}
+
+.oc-tool__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--oc-space-3);
+  padding: var(--oc-space-3);
+  border-top: 1px solid var(--oc-color-border);
+}
+
+.oc-tool__label {
+  display: block;
+  margin-bottom: var(--oc-space-1);
+  font-size: var(--oc-font-size-sm);
+  font-weight: 600;
+  color: var(--oc-color-text-muted);
+}
+
+.oc-tool__payload {
+  margin: 0;
+  font-size: var(--oc-font-size-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+
+/* --- streaming indicator ------------------------------------------------------ */
+
+.oc-stream {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-2);
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-family: var(--oc-font-family);
+  color: var(--oc-color-text-muted);
+}
+
+.oc-stream__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--oc-color-primary);
+  border-radius: var(--oc-radius-full);
+  animation: oc-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes oc-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.oc-stream__label {
+  font-size: var(--oc-font-size-sm);
+}
+
+.oc-stream__cancel {
+  padding: var(--oc-space-1) var(--oc-space-3);
+  font-size: var(--oc-font-size-sm);
+}
