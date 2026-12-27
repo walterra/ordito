@@ -65,6 +65,14 @@ export function clearResourceCache(): void {
   registry.clear();
 }
 
+/**
+ * Iterate every entry in the registry with its key, in insertion order.
+ * Read-only: the visitor must not mutate the registry while iterating.
+ */
+export function forEachEntry(fn: (key: string, entry: CacheEntry<unknown>) => void): void {
+  for (const [key, entry] of registry) fn(key, entry);
+}
+
 /** One cache entry captured for dehydration (SSR state payloads). */
 export interface SnapshotEntry {
   readonly key: string;
