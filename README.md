@@ -105,7 +105,7 @@ html`
 
 ## Repository layout
 
-npm workspaces monorepo, released with changesets (each package published from `release.yml` with OIDC provenance):
+pnpm workspace monorepo, released with changesets (each package published from `release.yml` with OIDC provenance):
 
 ```
 packages/core    @orditojs/core        — the framework (kernel, resource, form, dom, ssr, data, ipc, devtools, testing subpath)
@@ -115,14 +115,14 @@ packages/arrow   @orditojs/arrow       — Arrow IPC stream reader (depends on c
 ## Development
 
 ```sh
-npm install        # workspaces; dev deps only (typescript, jsdom, changesets)
-npm run build      # builds every package (core, then arrow)
-npm run typecheck  # tsc --noEmit per package
-npm test           # build + node --test per package (Node ≥ 23.6 runs the .ts sources natively)
+pnpm install        # workspaces; dev deps only (typescript, jsdom, changesets)
+pnpm run build      # builds every package (core, then arrow)
+pnpm run typecheck  # tsc --noEmit per package
+pnpm test           # build + node --test per package (Node ≥ 23.6 runs the .ts sources natively)
 npx changeset      # add a changeset to any PR that changes shipped behavior
 ```
 
-Package-local work: `npm run <script> -w @orditojs/core` (or `-w @orditojs/arrow`).
+Package-local work: `pnpm --filter @orditojs/core <script>` (or `--filter @orditojs/arrow`).
 
 ## License
 

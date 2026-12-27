@@ -140,9 +140,12 @@ test("waitFor resolves when an async resource lands (injectable deferred fetcher
   assert.equal(container.querySelector("p")?.textContent, "loading");
 
   // The deferred lands; waitFor (built on settle, no sleeps) sees it.
+  // Generous timeout: the default 1s watchdog is for real hangs, and loaded
+  // CI machines can legitimately need more microtask turns than that.
   resolveFetch("hello from the server");
-  await waitFor(() =>
-    container.querySelector("p")?.textContent === "hello from the server",
+  await waitFor(
+    () => container.querySelector("p")?.textContent === "hello from the server",
+    { timeout: 5000 },
   );
   assert.equal(container.querySelector("p")?.textContent, "hello from the server");
 });

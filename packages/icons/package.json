@@ -59,7 +59,7 @@
     "generate": "node tools/generate-icon-set.mjs"
   },
   "dependencies": {
-    "@orditojs/core": "*"
+    "@orditojs/core": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

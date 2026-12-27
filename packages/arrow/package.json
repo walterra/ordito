@@ -43,7 +43,7 @@
     "fixtures": "node tools/fixtures/generate-arrow.mjs"
   },
   "dependencies": {
-    "@orditojs/core": "*"
+    "@orditojs/core": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
