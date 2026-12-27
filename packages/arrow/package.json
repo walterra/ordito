@@ -1,0 +1,53 @@
+{
+  "name": "@orditojs/arrow",
+  "version": "0.0.0",
+  "description": "First-party Arrow IPC stream reader for ordito: arrowTable() decodes Arrow IPC streams into zero-copy ordito Tables. No runtime dependencies beyond @orditojs/core.",
+  "keywords": [
+    "arrow",
+    "apache-arrow",
+    "ipc",
+    "columnar",
+    "zero-copy",
+    "ordito"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "directory": "packages/arrow",
+    "url": "git+https://github.com/walterra/ordito.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "fixtures": "node tools/fixtures/generate-arrow.mjs"
+  },
+  "dependencies": {
+    "@orditojs/core": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "apache-arrow": "^21.2.0",
+    "typescript": "^5.9.0"
+  }
+}

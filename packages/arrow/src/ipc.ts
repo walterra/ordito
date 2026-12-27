@@ -56,7 +56,7 @@
  * a bitmap it declares nulls for would misparse (not supported).
  */
 
-import { rawTable, type Table } from "../data/table.ts";
+import { rawTable, type Table } from "@orditojs/core";
 import { FbBuffer, type FbTable } from "./flatbuffers.ts";
 
 /** Stream magic: "ARROW1" + two zero bytes. */

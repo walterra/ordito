@@ -40,7 +40,7 @@ Three layers, one graph:
 | **Compiler** | Parse markup once into a program IR (pure string work), instantiate with identical binding semantics — no DOM during parsing. | `compile`, `parseMarkup` |
 | **Data** | Columnar tables as versioned handles; borrowed columns, zero-copy slices, lazy query plans with a first-party engine. | `table`, `query` |
 | **SSR** | String rendering, resource-cache state resumability (`dehydrate`/`rehydrate`), and DOM-adopt hydration that wires bindings onto server markup while preserving node identity. | `renderToString`, `dehydrate`, `rehydrate`, `hydrate` |
-| **Arrow / IPC** | A first-party Arrow IPC stream reader producing zero-copy tables, and a versioned binary wire format (`encodeTable`/`decodeTable`) with zero-copy numeric columns for worker/transport boundaries. | `arrowTable`, `encodeTable`, `decodeTable`, `roundTripTable` |
+| **Arrow / IPC** | A versioned binary wire format (`encodeTable`/`decodeTable`) with zero-copy numeric columns for worker/transport boundaries. The Arrow IPC reader lives in the companion package **`@orditojs/arrow`** (`arrowTable`). | `encodeTable`, `decodeTable`, `roundTripTable` |
 | **Devtools** | Effect-run and DOM-write counters making "changing X wakes exactly {Y}" a testable assertion; zero overhead when no trace is active. | `startTracing` |
 
 ## Binding rules (the whole contract)
@@ -71,8 +71,8 @@ const dispose = hydrate(root, () => view); // bind onto the existing markup,
 ## Data on the wire
 
 - `table()` / `query()` — the columnar in-memory contract: borrowed columns, zero-copy `slice()` views, lazy plans.
-- `arrowTable(bytes)` — decode an Arrow IPC stream (primitive types, validity bitmaps, multi-batch append) into a `Table`; numeric columns are typed-array views into the input buffer. Dictionary-encoded fields are not yet supported.
 - `encodeTable` / `decodeTable` / `roundTripTable` — ordito's own versioned binary wire format: zero-copy numeric columns, bool validity bitmaps, and a documented Arrow mapping for the transport seam between workers/servers.
+- **`@orditojs/arrow`** (companion package) — `arrowTable(bytes)` decodes an Arrow IPC stream (primitive types, utf8, dictionary encoding, validity bitmaps, multi-batch append) into a `Table`; numeric columns are typed-array views into the input buffer. `rawTable()` in core is the public seam for adapter authors.
 
 ## Also in the box
 
@@ -101,17 +101,28 @@ html`
 - Unkeyed `html` array interpolation re-renders the whole list on change — use `keyed` for lists that change.
 - Template compilation is runtime, not build-time (no compiler step required, by design).
 - `hydrate()` reuses the server's markup: structural mismatch throws; it never silently falls back to a client render.
-- Arrow support covers primitive types and utf8; dictionary-encoded fields throw until v0.5.
+- Arrow support (in `@orditojs/arrow`) covers primitive types, utf8, and dictionary encoding; big-endian streams are rejected.
+
+## Repository layout
+
+npm workspaces monorepo, released with changesets (each package published from `release.yml` with OIDC provenance):
+
+```
+packages/core    @orditojs/core        — the framework (kernel, resource, form, dom, ssr, data, ipc, devtools, testing subpath)
+packages/arrow   @orditojs/arrow       — Arrow IPC stream reader (depends on core)
+```
 
 ## Development
 
 ```sh
-npm install        # dev deps only: typescript, jsdom, changesets
-npm test           # node --test (Node ≥ 23.6 runs the .ts sources natively)
-npm run typecheck  # tsc --noEmit over src + test + examples
-npm run build      # emits dist/ (ESM + d.ts)
+npm install        # workspaces; dev deps only (typescript, jsdom, changesets)
+npm run build      # builds every package (core, then arrow)
+npm run typecheck  # tsc --noEmit per package
+npm test           # build + node --test per package (Node ≥ 23.6 runs the .ts sources natively)
 npx changeset      # add a changeset to any PR that changes shipped behavior
 ```
+
+Package-local work: `npm run <script> -w @orditojs/core` (or `-w @orditojs/arrow`).
 
 ## License
 
