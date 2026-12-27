@@ -1,5 +1,0 @@
----
-'@orditojs/core': minor
----
-
-Portal primitive and overlay positioning: `portal(content, options?)` moves a template's rendered nodes into another part of the document (default `document.body`) with all bindings live — nodes keep their identity (including focus on two-way inputs), disposal is wired into the current kernel scope and callable explicitly. `overlay(anchor, content, options?)` is the first-party replacement for `@floating-ui` in tooltip/popover/menu use cases: anchor-relative placement (all 4 sides x 3 aligns, e.g. `"bottom-start"`), viewport-edge-aware collision flipping, edge clamping, and repositioning on scroll/resize (plus reactive repositioning when the injected `measure` seam reads signals — all effects and listeners torn down on dispose). The placement math (`computeOverlayPosition`) is pure and exported, so it is fully testable with injected rects. (#12)
