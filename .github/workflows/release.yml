@@ -36,28 +36,26 @@ jobs:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
 
-      # Changesets invokes `npm publish --no-git-checks`. npm 12 rejects the
-      # forwarded config flag, while npm 11 supports OIDC and tolerates it.
-      - name: Install OIDC-compatible npm
-        run: npm install -g npm@11.5.1
-
-      - name: Cache npm
+      # pnpm is pinned to 10.x via the root packageManager field: pnpm 11 broke
+      # the OIDC path that `pnpm publish` uses for npm trusted publishing
+      # (pnpm#11566, pnpm#11513). Bump to 11.x only after re-verifying.
+      - name: Cache pnpm store
         uses: actions/cache@v4
         with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-npm-
+            ${{ runner.os }}-pnpm-
 
       - name: Install Dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Create Release Pull Request or Publish
         id: changesets
         uses: changesets/action@v1
         with:
           title: 'chore: release packages'
-          publish: npm run release
+          publish: pnpm run release
           createGithubReleases: true
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}

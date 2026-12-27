@@ -46,7 +46,7 @@
     "build": "node tools/copy-css.mjs && tsc -b tsconfig.build.json"
   },
   "dependencies": {
-    "@orditojs/core": "*"
+    "@orditojs/core": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
