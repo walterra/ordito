@@ -1,3 +1,4 @@
+import { getAsyncContext, runWithContext } from "./async-context.ts";
 import { schedule } from "./scheduler.ts";
 import { withCollector, type Collector, type Versioned } from "./signal.ts";
 import { getCurrentScope } from "./scope.ts";
@@ -18,6 +19,12 @@ export interface Effect {
  * dependency changes. `onCleanup(cb)` registers teardown that runs before
  * each re-run and on dispose. Effects created inside a scope are disposed
  * with it.
+ *
+ * Async context: the effect captures the context active at CREATION time
+ * (see `async-context.ts`) and every later body run — including scheduled
+ * re-runs from a signal write — executes inside that context, so OTEL
+ * correlation established around creation survives scheduling. With no
+ * context active the capture is `undefined` and runs are unwrapped.
  */
 export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effect {
   let disposed = false;
@@ -26,6 +33,9 @@ export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effec
   let userCleanup: (() => void) | undefined;
   const id = nextEffectId();
   let runs = 0;
+  // The context carrier active when this effect was created (undefined when
+  // none is active — the zero-overhead path below stays unwrapped).
+  const capturedContext = getAsyncContext() ?? undefined;
 
   const collector: Collector = {
     track(node: Versioned): void {
@@ -42,13 +52,19 @@ export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effec
       userCleanup = undefined;
       cleanup();
     }
-    withCollector(collector, () => {
-      fn((cb) => {
-        userCleanup = cb;
+    const body = (): void => {
+      withCollector(collector, () => {
+        fn((cb) => {
+          userCleanup = cb;
+        });
       });
-    });
+    };
+    // Restore the creation-time context around the body when one was
+    // captured; when none was, run unwrapped (early-out, no wrapping cost).
+    if (capturedContext !== undefined) runWithContext(capturedContext, body);
+    else body();
     runs += 1;
-    notifyEffectRun(id, runs);
+    notifyEffectRun(id, runs, capturedContext ?? null);
   }
 
   const api: Effect = {

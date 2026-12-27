@@ -15,6 +15,12 @@ export interface EffectRunInfo {
   readonly id: number;
   /** Which execution of this effect this is, counting from its first run. */
   readonly run: number;
+  /**
+   * The async-context carrier active during the body (see
+   * `src/kernel/async-context.ts`), or `null` when none was active.
+   * Devtools use it to attribute effect runs to interactions/traces.
+   */
+  readonly context: unknown;
 }
 
 /** Receives one effect body execution. */
@@ -44,7 +50,7 @@ export function onEffectRun(listener: EffectRunListener): () => void {
  * Announce an effect body run. Internal — called by `effect()`. Early-outs
  * when no listener is registered, so an app without tracing pays nothing.
  */
-export function notifyEffectRun(id: number, run: number): void {
+export function notifyEffectRun(id: number, run: number, context: unknown): void {
   if (listeners.size === 0) return;
-  for (const listener of [...listeners]) listener({ id, run });
+  for (const listener of [...listeners]) listener({ id, run, context });
 }
