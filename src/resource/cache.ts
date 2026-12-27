@@ -64,3 +64,45 @@ export function clearResourceCache(): void {
   }
   registry.clear();
 }
+
+/** One cache entry captured for dehydration (SSR state payloads). */
+export interface SnapshotEntry {
+  readonly key: string;
+  /** The entry's current state, untracked. */
+  readonly state: ResourceState<unknown>;
+  /** Mirrors the entry's updatedAt (== state.updatedAt for settled entries). */
+  readonly updatedAt: number;
+}
+
+/**
+ * Snapshot every entry currently in the registry, without mutating it or
+ * aborting inflight fetches. Used by ssr/payload.ts to dehydrate the cache.
+ */
+export function snapshotEntries(): SnapshotEntry[] {
+  const snapshots: SnapshotEntry[] = [];
+  for (const [key, entry] of registry) {
+    snapshots.push({
+      key,
+      state: entry.stateSignal.peek() as ResourceState<unknown>,
+      updatedAt: entry.updatedAt,
+    });
+  }
+  return snapshots;
+}
+
+/**
+ * Restore `state` into the entry for `key` as if it had just settled
+ * successfully: the entry lands fresh with the given data and updatedAt and
+ * no inflight fetch. Any existing entry for the key is replaced (its inflight
+ * fetch, if any, is aborted). A later resource() call for the same key joins
+ * this entry via getEntry instead of refetching.
+ */
+export function restoreEntry<T>(key: string, state: ResourceState<T>): void {
+  registry.get(key)?.controller?.abort();
+  const entry: CacheEntry<T> = {
+    stateSignal: signal(state),
+    updatedAt: state.updatedAt,
+    lastBackgroundAt: 0,
+  };
+  registry.set(key, entry as unknown as CacheEntry<never>);
+}
