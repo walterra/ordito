@@ -35,10 +35,15 @@
  */
 import { effect } from "../kernel/effect.ts";
 import { effectScope, type Scope } from "../kernel/scope.ts";
-import type { TemplateResult } from "../dom/template.ts";
+import {
+  prepareAdoption,
+  takeAdoptRoot,
+  type TemplateResult,
+} from "../dom/template.ts";
 import { parseMarkup, type Program } from "./parse.ts";
 
 /** The runtime's interpolation sentinel, for whole-attribute values. */
+const SENTINEL = "\uE000";
 const SENTINEL_FULL_RE = /^\uE000(\d+)\uE000$/;
 
 /** A Signal or Computed: a zero-arg function carrying an untracked `peek`. */
@@ -281,24 +286,65 @@ function instantiate(
 }
 
 /**
+ * Build a throwaway skeleton fragment for `program` shaped exactly like an
+ * `html` skeleton: literal text nodes, empty markers for slots, and
+ * sentinel attribute values left in place for slot collection. Used by the
+ * adopt (hydration) path only.
+ */
+function buildSkeleton(program: Program, parent: Node): void {
+  for (const node of program) {
+    if (node.kind === "text") {
+      parent.appendChild(document.createTextNode(node.text));
+    } else if (node.kind === "slot") {
+      // The sentinel keeps slot markers recognizable to slot collection,
+      // exactly like the `html` runtime's skeletons.
+      parent.appendChild(document.createTextNode(`${SENTINEL}${node.index}${SENTINEL}`));
+    } else {
+      const element = document.createElement(node.tag);
+      parent.appendChild(element);
+      for (const [name, value] of node.attrs) {
+        element.setAttribute(name, value);
+      }
+      buildSkeleton(node.children, element);
+    }
+  }
+}
+
+/**
  * Compile `markup` once and return a factory. Each call with `values`
  * instantiates fresh DOM nodes, wires the bindings listed above, and returns
  * a {@link TemplateResult} whose `dispose()` is idempotent and cascades to
  * nested templates. Throws at compile time on malformed markup, and at call
  * time on invalid bindings (e.g. a plain function outside an `on*`
  * attribute).
+ *
+ * When called inside `renderForAdoption` (src/ssr/hydrate.ts) — the first
+ * such call only — the factory instead ADOPTS onto the existing DOM: nodes
+ * are matched against the server-rendered markup and bindings are wired onto
+ * them, exactly like the `html` runtime in adopt mode.
  */
 export function compile(markup: string): (values: unknown[]) => TemplateResult {
   const program = parseMarkup(markup); // parse once; no DOM here
 
   return (values: unknown[]): TemplateResult => {
+    // One-shot adoption root armed by renderForAdoption (src/ssr/hydrate.ts).
+    const adoptRoot = takeAdoptRoot();
     const scope = effectScope();
     try {
       return scope.run(() => {
         const fragment = document.createDocumentFragment();
         const attrs: AttrSlot[] = [];
         const texts: TextSlot[] = [];
-        instantiate(program, fragment, attrs, texts);
+        if (adoptRoot !== null) {
+          // Adopt mode: shape the program into a throwaway skeleton, then
+          // align it onto the existing DOM (identity-preserving).
+          buildSkeleton(program, fragment);
+          const adopted = prepareAdoption(fragment, values, adoptRoot);
+          attrs.push(...adopted.attrs);
+          texts.push(...adopted.texts);
+        } else {
+          instantiate(program, fragment, attrs, texts);
+        }
 
         /** Nested TemplateResults owned by this one; disposed with it. */
         const owned: TemplateResult[] = [];
