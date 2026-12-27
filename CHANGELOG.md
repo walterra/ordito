@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- **dom**: `keyed(source, { key }, render)` — keyed list reconciliation: stable-identity items keep their exact DOM nodes across reorder/insert/delete (focus and input state survive); evicted items' templates are disposed; duplicate keys throw.
+- **compiler**: `parseMarkup` (pure string parser → program IR, no DOM during parsing) and `compile(markup)` — parse-once template factories with binding semantics identical to `html`.
+- **data**: columnar data plane — `table()` (versioned handles, borrowed columns, zero-copy slice views) and `query()` (lazy `where/select/orderBy/limit/aggregate` plans, first-party engine, `window()` short-circuits past the window). The seam where the Arrow IPC adapter lands.
+- **tests**: 126 total (keyed reconciliation, parser IR, compile/render equivalence, table borrowing/slicing, query correctness + short-circuit).
+
 ## 0.1.0 — first releasable version
 
 - **kernel**: versioned signals (`signal`), pull-based derivations (`computed`) that run only when observed and only when a dependency changed, batched effects (`effect`, `batch`) with one flush per tick, scoped lifetimes (`effectScope`).

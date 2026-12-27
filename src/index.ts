@@ -60,3 +60,18 @@ export {
 // dom
 export { html, type TemplateResult } from "./dom/template.ts";
 export { component, mount } from "./dom/mount.ts";
+export { keyed, type KeyOptions } from "./dom/keyed.ts";
+
+// compiler
+export {
+  parseMarkup,
+  type Program,
+  type ElementNode,
+  type TextNode,
+  type SlotNode,
+} from "./compiler/parse.ts";
+export { compile } from "./compiler/compile.ts";
+
+// data
+export { table, type Table, type ColumnView } from "./data/table.ts";
+export { query, type Query } from "./data/query.ts";
