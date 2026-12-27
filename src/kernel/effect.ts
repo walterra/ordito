@@ -1,4 +1,5 @@
 import { getAsyncContext, runWithContext } from "./async-context.ts";
+import { getCurrentErrorBoundary } from "./boundary.ts";
 import { schedule } from "./scheduler.ts";
 import { withCollector, type Collector, type Versioned } from "./signal.ts";
 import { getCurrentScope } from "./scope.ts";
@@ -25,6 +26,12 @@ export interface Effect {
  * re-runs from a signal write — executes inside that context, so OTEL
  * correlation established around creation survives scheduling. With no
  * context active the capture is `undefined` and runs are unwrapped.
+ *
+ * Error containment: an effect created inside an error boundary (see
+ * `boundary.ts` / `src/dom/error-boundary.ts`) reports body errors — from
+ * its first run or any later run — to that boundary instead of rethrowing;
+ * the rest of the flush continues. Outside any boundary the error surfaces
+ * to the caller exactly as before.
  */
 export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effect {
   let disposed = false;
@@ -36,6 +43,9 @@ export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effec
   // The context carrier active when this effect was created (undefined when
   // none is active — the zero-overhead path below stays unwrapped).
   const capturedContext = getAsyncContext() ?? undefined;
+  // The error boundary active when this effect was created, if any; body
+  // errors are offered to it instead of rethrowing (containment seam).
+  const boundary = getCurrentErrorBoundary();
 
   const collector: Collector = {
     track(node: Versioned): void {
@@ -59,10 +69,18 @@ export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effec
         });
       });
     };
-    // Restore the creation-time context around the body when one was
-    // captured; when none was, run unwrapped (early-out, no wrapping cost).
-    if (capturedContext !== undefined) runWithContext(capturedContext, body);
-    else body();
+    try {
+      // Restore the creation-time context around the body when one was
+      // captured; when none was, run unwrapped (early-out, no wrapping).
+      if (capturedContext !== undefined) runWithContext(capturedContext, body);
+      else body();
+    } catch (error) {
+      // Containment: a boundary active at creation may contain the error;
+      // when it does, the flush continues with the next job. With no
+      // boundary (or a boundary that declines) the error rethrows.
+      if (boundary !== null && boundary.catch(error)) return;
+      throw error;
+    }
     runs += 1;
     notifyEffectRun(id, runs, capturedContext ?? null);
   }
