@@ -1,0 +1,5 @@
+---
+"@orditojs/core": minor
+---
+
+feat(ssr): DOM-adopt hydration — `hydrate(root, component)` wires a template's bindings onto server-rendered markup instead of creating new nodes: structure elements keep their node identity, attribute slots bind onto the corresponding existing attributes, and text slots bind onto existing text nodes (or an inserted empty marker when the slot is not the parent's only text content), so signal updates, two-way inputs, and listeners are live immediately after hydration. Works for both `html()` templates and `compile()` factories, throws a clear "ordito: hydration mismatch at ..." error on structural mismatch (never a silent re-render), and composes with resource-cache state resumability — pair `hydrate()` with `rehydrate()` for flash-free first paint of resource-driven views.
