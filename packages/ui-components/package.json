@@ -1,0 +1,56 @@
+{
+  "name": "@orditojs/ui-components",
+  "version": "0.0.0",
+  "description": "First-party component kit for ordito: button, modal (focus trap + portal), dropdown, popover, tabs, badge, field and navbar built on @orditojs/core's html runtime and overlay primitives, themed through a small hand-written CSS system. No runtime dependencies beyond @orditojs/core.",
+  "keywords": [
+    "components",
+    "ui-kit",
+    "modal",
+    "dropdown",
+    "popover",
+    "tabs",
+    "forms",
+    "accessibility",
+    "ordito"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "directory": "packages/ui-components",
+    "url": "git+https://github.com/walterra/ordito.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./styles.css": "./dist/styles.css"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "node tools/copy-css.mjs && tsc -b tsconfig.build.json"
+  },
+  "dependencies": {
+    "@orditojs/core": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.0"
+  }
+}

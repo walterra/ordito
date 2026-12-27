@@ -1,0 +1,476 @@
+/*
+ * @orditojs/ui-components — the first-party CSS system.
+ *
+ * Hand-written, semantic classes, themed entirely through the CSS custom
+ * properties declared on `:root` below. Override the variables (on `:root`,
+ * a theme class, or any ancestor) to retheme — no build step, no framework,
+ * zero JS cost. Every component ships these classes by default and takes a
+ * `class` passthrough for per-instance overrides.
+ *
+ * This file is the single source of truth: `src/styles.ts` (the `uiStyles`
+ * string export) is generated from it by `tools/copy-css.mjs` at build time,
+ * which also copies it to `dist/styles.css`.
+ */
+
+:root {
+  /* Brand + palette */
+  --oc-color-primary: #4f46e5;
+  --oc-color-primary-hover: #4338ca;
+  --oc-color-primary-text: #ffffff;
+  --oc-color-bg: #ffffff;
+  --oc-color-surface: #f8fafc;
+  --oc-color-text: #0f172a;
+  --oc-color-text-muted: #64748b;
+  --oc-color-border: #cbd5e1;
+  --oc-color-focus: #6366f1;
+  --oc-color-danger: #dc2626;
+  --oc-color-danger-hover: #b91c1c;
+  --oc-color-success: #16a34a;
+  --oc-color-warning: #d97706;
+  --oc-color-info: #0284c7;
+
+  /* Radii */
+  --oc-radius: 0.5rem;
+  --oc-radius-sm: 0.25rem;
+  --oc-radius-full: 9999px;
+
+  /* Spacing scale */
+  --oc-space-1: 0.25rem;
+  --oc-space-2: 0.5rem;
+  --oc-space-3: 0.75rem;
+  --oc-space-4: 1rem;
+  --oc-space-5: 1.5rem;
+  --oc-space-6: 2rem;
+
+  /* Type */
+  --oc-font-family:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --oc-font-size-sm: 0.875rem;
+  --oc-font-size-base: 1rem;
+  --oc-font-size-lg: 1.125rem;
+
+  /* Elevation + overlays */
+  --oc-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.06);
+  --oc-shadow-lg: 0 10px 30px rgb(0 0 0 / 0.18);
+  --oc-overlay-bg: rgb(15 23 42 / 0.5);
+  --oc-z-overlay: 1000;
+  --oc-z-dropdown: 1010;
+
+  /* Motion */
+  --oc-transition: 120ms ease;
+}
+
+/* --- base ---------------------------------------------------------------- */
+
+.oc-btn,
+.oc-badge,
+.oc-tabs__tab,
+.oc-dropdown__item,
+.oc-field__input,
+.oc-navbar__link {
+  font-family: var(--oc-font-family);
+}
+
+.oc-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- button --------------------------------------------------------------- */
+
+.oc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--oc-space-2);
+  padding: var(--oc-space-2) var(--oc-space-4);
+  font-size: var(--oc-font-size-base);
+  line-height: 1.25;
+  color: var(--oc-color-text);
+  background: var(--oc-color-surface);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+  cursor: pointer;
+  transition:
+    background-color var(--oc-transition),
+    border-color var(--oc-transition);
+}
+
+.oc-btn:hover {
+  background: color-mix(in srgb, var(--oc-color-surface) 85%, var(--oc-color-text));
+}
+
+.oc-btn:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: 2px;
+}
+
+.oc-btn--primary {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-primary);
+  border-color: var(--oc-color-primary);
+}
+
+.oc-btn--primary:hover {
+  background: var(--oc-color-primary-hover);
+}
+
+.oc-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.oc-btn--ghost:hover {
+  background: color-mix(in srgb, var(--oc-color-surface) 70%, transparent);
+}
+
+.oc-btn--danger {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-danger);
+  border-color: var(--oc-color-danger);
+}
+
+.oc-btn--danger:hover {
+  background: var(--oc-color-danger-hover);
+}
+
+.oc-btn--disabled,
+.oc-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* --- modal ---------------------------------------------------------------- */
+
+.oc-modal__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--oc-z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--oc-space-5);
+  background: var(--oc-overlay-bg);
+}
+
+.oc-modal__dialog {
+  width: min(100%, 32rem);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--oc-color-bg);
+  color: var(--oc-color-text);
+  border-radius: var(--oc-radius);
+  box-shadow: var(--oc-shadow-lg);
+}
+
+.oc-modal__dialog:focus {
+  outline: none;
+}
+
+.oc-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oc-space-3);
+  padding: var(--oc-space-4) var(--oc-space-5) var(--oc-space-2);
+}
+
+.oc-modal__title {
+  margin: 0;
+  font-family: var(--oc-font-family);
+  font-size: var(--oc-font-size-lg);
+  font-weight: 600;
+}
+
+.oc-modal__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  font-size: var(--oc-font-size-lg);
+  line-height: 1;
+  color: var(--oc-color-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--oc-radius-sm);
+  cursor: pointer;
+}
+
+.oc-modal__close:hover {
+  background: var(--oc-color-surface);
+}
+
+.oc-modal__close:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+}
+
+.oc-modal__body {
+  padding: var(--oc-space-2) var(--oc-space-5) var(--oc-space-5);
+  font-family: var(--oc-font-family);
+  font-size: var(--oc-font-size-base);
+}
+
+/* --- dropdown ------------------------------------------------------------- */
+
+.oc-dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.oc-dropdown__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--oc-space-2);
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-family: var(--oc-font-family);
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text);
+  background: var(--oc-color-surface);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+  cursor: pointer;
+}
+
+.oc-dropdown__trigger:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: 2px;
+}
+
+.oc-dropdown__menu {
+  min-width: 10rem;
+  margin: 0;
+  padding: var(--oc-space-1);
+  list-style: none;
+  background: var(--oc-color-bg);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+  box-shadow: var(--oc-shadow-lg);
+  z-index: var(--oc-z-dropdown);
+}
+
+.oc-dropdown__menu:focus {
+  outline: none;
+}
+
+.oc-dropdown__item {
+  display: block;
+  width: 100%;
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-size: var(--oc-font-size-sm);
+  text-align: left;
+  color: var(--oc-color-text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--oc-radius-sm);
+  cursor: pointer;
+}
+
+.oc-dropdown__item--active {
+  background: var(--oc-color-surface);
+}
+
+.oc-dropdown__item--disabled {
+  color: var(--oc-color-text-muted);
+  cursor: not-allowed;
+}
+
+/* --- popover -------------------------------------------------------------- */
+
+.oc-popover {
+  padding: var(--oc-space-3) var(--oc-space-4);
+  background: var(--oc-color-bg);
+  color: var(--oc-color-text);
+  font-family: var(--oc-font-family);
+  font-size: var(--oc-font-size-sm);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+  box-shadow: var(--oc-shadow-lg);
+}
+
+/* --- tabs ----------------------------------------------------------------- */
+
+.oc-tabs {
+  font-family: var(--oc-font-family);
+}
+
+.oc-tabs__list {
+  display: flex;
+  gap: var(--oc-space-1);
+  border-bottom: 1px solid var(--oc-color-border);
+}
+
+.oc-tabs__tab {
+  padding: var(--oc-space-2) var(--oc-space-4);
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text-muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.oc-tabs__tab:hover {
+  color: var(--oc-color-text);
+}
+
+.oc-tabs__tab:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: -2px;
+}
+
+.oc-tabs__tab--active {
+  color: var(--oc-color-primary);
+  border-bottom-color: var(--oc-color-primary);
+}
+
+.oc-tabs__panel {
+  padding: var(--oc-space-4) 0;
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text);
+}
+
+/* --- badge ---------------------------------------------------------------- */
+
+.oc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--oc-space-2);
+  font-size: var(--oc-font-size-sm);
+  font-weight: 500;
+  color: var(--oc-color-text);
+  background: var(--oc-color-surface);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius-full);
+}
+
+.oc-badge--primary {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-primary);
+  border-color: var(--oc-color-primary);
+}
+
+.oc-badge--success {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-success);
+  border-color: var(--oc-color-success);
+}
+
+.oc-badge--warning {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-warning);
+  border-color: var(--oc-color-warning);
+}
+
+.oc-badge--danger {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-danger);
+  border-color: var(--oc-color-danger);
+}
+
+.oc-badge--info {
+  color: var(--oc-color-primary-text);
+  background: var(--oc-color-info);
+  border-color: var(--oc-color-info);
+}
+
+/* --- field ---------------------------------------------------------------- */
+
+.oc-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--oc-space-1);
+  margin-bottom: var(--oc-space-4);
+  font-family: var(--oc-font-family);
+}
+
+.oc-field__label {
+  font-size: var(--oc-font-size-sm);
+  font-weight: 500;
+  color: var(--oc-color-text);
+}
+
+.oc-field__input {
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text);
+  background: var(--oc-color-bg);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+}
+
+.oc-field__input:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: 1px;
+}
+
+.oc-field__input[aria-invalid="true"] {
+  border-color: var(--oc-color-danger);
+}
+
+.oc-field__error {
+  min-height: 1em;
+  font-size: var(--oc-font-size-sm);
+  color: var(--oc-color-danger);
+}
+
+.oc-field__dirty {
+  font-size: var(--oc-font-size-sm);
+  color: var(--oc-color-warning);
+}
+
+.oc-field--dirty .oc-field__label::after {
+  content: " *";
+  color: var(--oc-color-warning);
+}
+
+/* --- navbar --------------------------------------------------------------- */
+
+.oc-navbar {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-5);
+  padding: var(--oc-space-3) var(--oc-space-5);
+  font-family: var(--oc-font-family);
+  background: var(--oc-color-surface);
+  border-bottom: 1px solid var(--oc-color-border);
+}
+
+.oc-navbar__brand {
+  font-size: var(--oc-font-size-lg);
+  font-weight: 600;
+  color: var(--oc-color-text);
+  text-decoration: none;
+}
+
+.oc-navbar__list {
+  display: flex;
+  gap: var(--oc-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oc-navbar__link {
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text-muted);
+  text-decoration: none;
+}
+
+.oc-navbar__link:hover {
+  color: var(--oc-color-text);
+}
+
+.oc-navbar__link:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: 2px;
+}
