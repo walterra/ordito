@@ -31,6 +31,12 @@ export {
   type ResourceStatus,
   type ResourceOptions,
 } from "./resource/resource.ts";
+export {
+  updateResource,
+  listResourceKeys,
+  peekResource,
+  invalidateResources,
+} from "./resource/resource.ts";
 export { mutation, type Mutation, type MutationOptions } from "./resource/mutation.ts";
 export { clearResourceCache } from "./resource/cache.ts";
 
@@ -45,6 +51,9 @@ export {
   type NumberSchema,
   type BooleanSchema,
   type ObjectSchema,
+  type ArraySchema,
+  array,
+  isArraySchema,
   type Issue,
   type Result,
 } from "./form/schema.ts";
@@ -58,8 +67,7 @@ export {
 } from "./form/form.ts";
 
 // dom
-export { html, type TemplateResult } from "./dom/template.ts";
-export { component, mount } from "./dom/mount.ts";
+export { html, type TemplateResult } from "./dom/template.ts";export { component, mount } from "./dom/mount.ts";
 export { keyed, type KeyOptions } from "./dom/keyed.ts";
 export { surface, type Surface, type SurfaceOptions } from "./dom/surface.ts";
 
@@ -95,6 +103,78 @@ export { arrowTable } from "./arrow/ipc.ts";
 
 // devtools
 export { startTracing, type Trace } from "./devtools/trace.ts";
+
+// virtualization
+export {
+  virtualKeyed,
+  windowedQuery,
+  DEFAULT_ITEM_SIZE,
+  type Viewport,
+  type VirtualOptions,
+  type WindowedSource,
+  type VirtualSource,
+} from "./dom/virtual.ts";
+
+// portals + overlays
+export {
+  portal,
+  overlay,
+  computeOverlayPosition,
+  type PortalOptions,
+  type PortalResult,
+  type OverlayOptions,
+  type OverlayResult,
+  type OverlayPlacement,
+  type OverlayMeasurement,
+} from "./dom/portal.ts";
+
+// lazy boundaries
+export {
+  lazy,
+  type LazyStatus,
+  type LazyState,
+  type LazyComponent,
+  type LazyOptions,
+} from "./dom/lazy.ts";
+
+// error boundaries
+export {
+  errorBoundary,
+  type ErrorBoundaryOptions,
+  type ErrorBoundaryResult,
+} from "./dom/error-boundary.ts";
+
+// async context
+export { runWithContext, getAsyncContext } from "./kernel/async-context.ts";
+
+// grid
+export {
+  createGrid,
+  type Grid,
+  type GridColumnDef,
+  type GridOptions,
+  type SortState,
+  type GridFilter,
+} from "./data/grid.ts";
+
+// React interop bridges
+export {
+  defineIsland,
+  mountIslands,
+  isIslandMounted,
+  unmountIsland,
+  ISLAND_ATTR,
+  type IslandDefinition,
+  type MountIslandsOptions,
+  type IslandMountResult,
+} from "./interop/islands.ts";
+export {
+  adapt,
+  type ExternalComponent,
+  type ExternalRenderer,
+  type AdapterOptions,
+  type AdaptedComponent,
+} from "./interop/adapter.ts";
 export {
   parseCacheStats,
   resetParseCacheStats,
