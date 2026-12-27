@@ -213,3 +213,34 @@ export function table(
   });
   return makeTable(stores, expected);
 }
+
+/**
+ * Build a Table over caller-resolved column storage WITHOUT
+ * {@link table}'s structural guards: `values` may be any array-like —
+ * including typed-array views, which `table()` rejects because they are
+ * not `Array`s — and every column must already agree with `rowCount`.
+ *
+ * @internal Used by `src/arrow/ipc.ts` to hand zero-copy typed-array
+ * views straight through to the table. Not exported from `src/index.ts`
+ * until the Arrow adapter is wired; internal callers must guarantee the
+ * storage matches `rowCount`. Typed-array columns surface as the
+ * underlying view (index/length reads work; Array methods are absent on
+ * typed arrays by design).
+ */
+export function rawTable(
+  columns: readonly { readonly name: string; readonly values: ArrayLike<unknown> }[],
+  rowCount: number,
+): Table {
+  const stores: ColumnStore[] = columns.map((c) => ({
+    name: c.name,
+    // Zero-copy typed-array views flow through unchanged: array-like but
+    // not Array. The narrowing to ColumnStore's `readonly unknown[]` is
+    // contained here; callers must not mutate borrowed storage.
+    base: c.values as readonly unknown[],
+    offset: 0,
+    length: rowCount,
+    listeners: new Set<() => void>(),
+    view: null,
+  }));
+  return makeTable(stores, rowCount);
+}

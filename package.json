@@ -52,6 +52,7 @@
     "@changesets/cli": "^2.29.8",
     "@changesets/get-github-info": "^0.7.0",
     "@types/node": "^24.0.0",
+    "apache-arrow": "^21.2.0",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.0"
   }
