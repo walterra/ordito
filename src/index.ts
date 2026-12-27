@@ -1,3 +1,13 @@
+/**
+ * filament — one reactive graph from server cache to pixel.
+ *
+ * Kernel: versioned signals, pull-based computed, batched effects, scopes.
+ * Resource: keyed async state with SWR semantics; mutations as transactions.
+ * Form: schema-native forms with a ranked error channel.
+ * Dom: a tagged-template runtime with fine-grained bindings and no vDOM.
+ */
+
+// kernel
 export {
   signal,
   computed,
@@ -10,8 +20,43 @@ export {
 } from "./kernel/signal.ts";
 export { effect, type Effect } from "./kernel/effect.ts";
 export { batch, schedule } from "./kernel/scheduler.ts";
+export { effectScope, getCurrentScope, type Scope } from "./kernel/scope.ts";
+
+// resource
 export {
-  effectScope,
-  getCurrentScope,
-  type Scope,
-} from "./kernel/scope.ts";
+  resource,
+  invalidateResource,
+  type Resource,
+  type ResourceState,
+  type ResourceStatus,
+  type ResourceOptions,
+} from "./resource/resource.ts";
+export { mutation, type Mutation, type MutationOptions } from "./resource/mutation.ts";
+export { clearResourceCache } from "./resource/cache.ts";
+
+// form
+export {
+  object,
+  string,
+  number,
+  boolean,
+  type Schema,
+  type StringSchema,
+  type NumberSchema,
+  type BooleanSchema,
+  type ObjectSchema,
+  type Issue,
+  type Result,
+} from "./form/schema.ts";
+export {
+  createForm,
+  type FormApi,
+  type FieldApi,
+  type CreateFormOptions,
+  type FieldAsyncValidator,
+  type SubmitResult,
+} from "./form/form.ts";
+
+// dom
+export { html, type TemplateResult } from "./dom/template.ts";
+export { component, mount } from "./dom/mount.ts";
