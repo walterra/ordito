@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/arrow",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "First-party Arrow IPC stream reader for ordito: arrowTable() decodes Arrow IPC streams into zero-copy ordito Tables. No runtime dependencies beyond @orditojs/core.",
   "keywords": [
     "arrow",

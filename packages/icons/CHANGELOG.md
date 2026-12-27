@@ -1,0 +1,12 @@
+# @orditojs/icons
+
+## 0.1.0
+
+### Minor Changes
+
+- [#54](https://github.com/walterra/ordito/pull/54) [`0be7f77`](https://github.com/walterra/ordito/commit/0be7f771e32a9c2c2ee20870fdf9d4efbe012a26) - New companion package `@orditojs/icons`: tree-shakable icon components for ordito. Each icon is a plain function returning a live `TemplateResult` (parsed once per call site by the skeleton cache — no re-parse across renders, including `keyed()` list items), with `size`/`color`/`stroke`/`title`/`class` options that accept plain values or signals so theme-driven styling wakes exactly one binding. Per-icon modules are the tree-shaking unit (`@orditojs/icons/heroicons/check`); two vendored starter sets ship: `@orditojs/icons/heroicons` (25 Heroicons v2 outline glyphs, upstream license included) and `@orditojs/icons/ui` (8 first-party glyphs incl. a CSS-animatable spinner). `tools/generate-icon-set.mjs` generates further sets from any SVG directory, deterministically.
+
+### Patch Changes
+
+- Updated dependencies [[`db3fe1ef5a6789a191b83a462fd165d8bb8acbd3`](https://github.com/walterra/ordito/commit/db3fe1ef5a6789a191b83a462fd165d8bb8acbd3)]:
+  - @orditojs/core@0.7.0

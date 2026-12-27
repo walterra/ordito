@@ -1,5 +1,0 @@
----
-"@orditojs/icons": minor
----
-
-New companion package `@orditojs/icons`: tree-shakable icon components for ordito. Each icon is a plain function returning a live `TemplateResult` (parsed once per call site by the skeleton cache — no re-parse across renders, including `keyed()` list items), with `size`/`color`/`stroke`/`title`/`class` options that accept plain values or signals so theme-driven styling wakes exactly one binding. Per-icon modules are the tree-shaking unit (`@orditojs/icons/heroicons/check`); two vendored starter sets ship: `@orditojs/icons/heroicons` (25 Heroicons v2 outline glyphs, upstream license included) and `@orditojs/icons/ui` (8 first-party glyphs incl. a CSS-animatable spinner). `tools/generate-icon-set.mjs` generates further sets from any SVG directory, deterministically.
