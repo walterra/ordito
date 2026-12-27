@@ -15,6 +15,16 @@ import { decodeFragment } from "./entities.ts";
 import { runPipeline, type GfmExtension } from "./pipeline.ts";
 
 export type { GfmExtension } from "./pipeline.ts";
+export {
+  streamingMarkdown,
+  createStreamRenderer,
+  clearStreamingCache,
+  setStreamingCacheLimit,
+  streamingCacheSize,
+  DEFAULT_STREAM_CACHE_LIMIT,
+  type StreamingMarkdownOptions,
+  type StreamRenderer,
+} from "./streaming.ts";
 
 /** Options for markdown(). */
 export interface MarkdownOptions {
