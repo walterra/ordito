@@ -440,9 +440,7 @@ function buildDashboard(decoded) {
           <p class="eyebrow">ordito · zero-dependency demo</p>
           <h1>NYC taxi crossfilter dashboard</h1>
           <p class="muted">
-            ${fmt(n)} trips over 30 days, decoded from a single ordito IPC
-            buffer. Every chart cross-filters the others; every number below is
-            a live binding.
+            ${fmt(n)} trips over 30 days · decoded from a single ordito IPC buffer
           </p>
         </div>
       </header>
