@@ -70,12 +70,29 @@ Four SVG charts (hand-rolled rects, fixed scale from the full dataset):
 bars**, **weekday × hour heatmap**.
 
 - Muted bars = full dataset; accent bars = the current filtered set.
-- **Click** a bar/cell to filter it; **drag** across histogram bars to filter
-  a bin range; clicking the active selection again (or the chip's ✕, or
-  **Clear all**) removes it. Filters AND together; each chip on the filter bar
-  names its dimension.
+- **Drag to brush** — press and drag across any chart to select a range on
+  its dimension: a bin range on the histograms, a contiguous span on the
+  borough bars, the bounding box of cells on the heatmap. A translucent band
+  tracks the pointer while you drag.
+- **Live updates during the drag** — the dimension's filter signal is written
+  at most once per animation frame while the pointer moves, so the other
+  charts' overlays, the stats panel and the virtualized table re-crossfilter
+  *while* you drag, not just on release (one write per frame → exactly one
+  recompute per frame; no `batch()` needed — see the comment in `app.js`).
+- **Click** a bar/cell to filter or toggle it (a gesture with < 4px of
+  movement is a click); clicking the active single-bin selection clears it.
+- **Double-click** a chart (or a chip's ✕, or **Clear all**) removes its
+  filter. Dragging a new range on an already-filtered dimension replaces it.
+- All interactions use **pointer events** with `setPointerCapture` — touch
+  and pen work; drags clamp at the chart edges and a release outside the
+  chart still finalizes. Filters AND together; each chip on the filter bar
+  names its dimension and its active range (wide brushed sets are summarized
+  like "Sun 08:00, Sun 09:00, Sun 10:00 +6 more").
 - Numbers panel (total / filtered trips, mean fare, mean duration) and the
   virtualized trip table are pure bindings off the same computeds.
+- Optional perf readout: the **recompute ms** button in the footer toggles a
+  corner HUD with the filter write → settle latency (measured from the
+  signal write through the scheduler flush).
 
 ## Architecture
 
@@ -110,15 +127,19 @@ else.
 | full crossfilter recompute (5 single passes: numbers panel + 4 charts) | **~27 ms** |
 | dataset on the wire | 7.6 MiB, decoded zero-copy into typed-array views |
 
-The jsdom smoke test (`test/app-smoke.test.mjs`) boots the real app against
-the real dataset and asserts the rendered dashboard cross-filters end to end
-(click a borough, drag a fare range, clear) — jsdom is a test-only devDep;
-the demo itself ships zero dependencies.
+The jsdom tests (`test/app-smoke.test.mjs`, `test/brush.test.mjs`) boot the
+real app against the real dataset: the smoke test asserts the rendered
+dashboard cross-filters end to end (click a borough, brush a fare range,
+clear); the brush test synthesizes pointer gestures and asserts the filter
+commits **mid-drag** (before pointerup) with the other charts, stats and band
+overlays updating live, plus the click/normalize/clamp edge cases — jsdom is
+a test-only devDep; the demo itself ships zero dependencies.
 
 ## Known limits
 
-- The heatmap and borough charts toggle set membership (not ranges) — classic
-  crossfilter category behavior.
+- The borough chart and heatmap brush contiguous spans / bounding boxes, not
+  arbitrary multi-select sets — click still toggles membership one at a time
+  (classic crossfilter category behavior).
 - Chart geometry is computed once from the full dataset; percent-of-total
   scaling would need a rescale effect (deliberately left out to keep the
   "muted = full, accent = filtered" comparison honest).

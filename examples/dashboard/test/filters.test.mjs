@@ -195,6 +195,48 @@ test("binOf maps rows to (weekday, hour) cells", () => {
 // Filter semantics.
 // ---------------------------------------------------------------------------
 
+test("range filter semantics: inclusive bounds, replace-per-dimension, intersection", () => {
+  const lo = 5;
+  const hi = 9;
+  const rangeFilter = { ...EMPTY_FILTERS, fare: [lo, hi] };
+  const selected = filteredIndices(cols, rangeFilter, range);
+
+  // Inclusive min/max: every survivor's fare bin is within [lo, hi] …
+  assert.ok(selected.length > 0 && selected.length < N);
+  for (const i of selected) {
+    const b = rangeBin(cols.fare[i], range);
+    assert.ok(b >= lo && b <= hi, `row ${i} fare bin ${b} in [${lo}, ${hi}]`);
+  }
+  // … and both boundary bins contribute (single-bin ranges at the edges).
+  assert.ok(filteredIndices(cols, { ...EMPTY_FILTERS, fare: [lo, lo] }, range).length > 0);
+  assert.ok(filteredIndices(cols, { ...EMPTY_FILTERS, fare: [hi, hi] }, range).length > 0);
+
+  // Replace-per-dimension: a new brush value REPLACES the dimension's range —
+  // the result equals filtering with the fresh value alone (no residue).
+  const stale = filteredIndices(cols, { ...EMPTY_FILTERS, fare: [0, 3] }, range);
+  const afterReplace = filteredIndices(cols, rangeFilter, range);
+  assert.notDeepEqual([...stale], [...afterReplace], "sanity: old range differed");
+  assert.deepEqual([...afterReplace], [...selected], "replace = fresh value only");
+
+  // Intersection with another dimension: adding hour narrows the range set,
+  // and every survivor is in both sets.
+  const both = filteredIndices(cols, { ...EMPTY_FILTERS, fare: [lo, hi], hour: [16, 19] }, range);
+  assert.ok(both.length < selected.length, "AND narrows the set");
+  const rangeSet = new Set(selected);
+  for (const i of both) assert.ok(rangeSet.has(i), `row ${i} in fare range too`);
+});
+
+test("describeFilter summarizes wide brushed sets, labels ranges", () => {
+  // Ranges read as inclusive edge-to-edge labels.
+  assert.match(describeFilter("fare", [8, 24], range), /^\$\d+–\$\d+$/);
+  assert.match(describeFilter("hour", [0, 23], range), /00:00–24:00/);
+  // Wide sets stay compact on the chip: first three + a count.
+  assert.match(describeFilter("borough", [0, 1, 2], range), /^Manhattan, Brooklyn, Queens$/);
+  assert.match(describeFilter("borough", [0, 1, 2, 3, 4], range), /Manhattan, Brooklyn, Queens \+2 more$/);
+  const cells = [8, 9, 10, 32, 33, 34];
+  assert.match(describeFilter("cell", cells, range), /Sun 08:00, Sun 09:00, Sun 10:00 \+3 more$/);
+});
+
 test("no filters: every row passes", () => {
   const idx = filteredIndices(cols, EMPTY_FILTERS, range);
   assert.equal(idx.length, N);

@@ -203,6 +203,13 @@ export function stats(indices, cols) {
   };
 }
 
+/** "A, B, C +N more" — keeps chips compact when a brush selects a wide set. */
+function summarize(items) {
+  return items.length <= 3
+    ? items.join(", ")
+    : `${items.slice(0, 3).join(", ")} +${items.length - 3} more`;
+}
+
 /**
  * Human-readable label for a filter value, for the active-filters bar.
  * `range` is the fare bin range needed for the fare dimension.
@@ -221,10 +228,10 @@ export function describeFilter(dim, value, range) {
       return `${fmt(value[0])}–${end === 24 ? "24:00" : fmt(end)}`;
     }
     case "borough":
-      return value.map((b) => BOROUGHS[b]).join(", ");
+      return summarize(value.map((b) => BOROUGHS[b]));
     case "cell": {
       const fmt = (c) => `${WEEKDAYS[Math.floor(c / HOURS)]} ${String(c % HOURS).padStart(2, "0")}:00`;
-      return value.map(fmt).join(", ");
+      return summarize(value.map(fmt));
     }
     default:
       return null;

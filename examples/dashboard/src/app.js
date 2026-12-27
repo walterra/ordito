@@ -4,7 +4,8 @@
  * the whole crossfilter is a handful of signals and computeds.
  *
  *   resource()  ── loads + decodes data/trips.bin (ordito IPC, zero-copy)
- *   signal      ── the filter state (one slot per chart dimension)
+ *   signal      ── the filter state (one slot per chart dimension), written
+ *                 live while drag-brushing a chart (≤1 write per frame)
  *   computed    ── filtered row indices (single pass), per-chart counts, stats
  *   effect      ── chart overlays, virtualized table window, filter chips
  *   html/mount  ── the view itself; virtualKeyed renders only visible rows
@@ -192,8 +193,29 @@ function buildDashboard(decoded) {
   const totals = computed(() => stats(filteredAll(), cols));
 
   // ---- filter setters (each chart filters on its own dimension) ------------
+  // Every mutation is ONE write to the `filters` signal via commit().
+  // Drag-brushing is already throttled upstream: charts.js writes at most one
+  // value per animation frame, and the kernel scheduler batches effect re-runs
+  // per microtask — so a frame of dragging causes exactly one recomputation.
+  // No batch() is needed here: batch() (scheduler.ts) groups MULTIPLE writes;
+  // a brush frame performs a single signal write.
+  const recomputeMs = signal(0);
+  const perfOn = signal(false);
+
+  function commit(update) {
+    const t0 = performance.now();
+    filters.update(update);
+    if (perfOn.peek()) {
+      // Measure the write → settle latency: the scheduler's flush is queued
+      // as a microtask during `update`, so this microtask (queued after it)
+      // runs once every dependent effect has re-run.
+      queueMicrotask(() => recomputeMs.set(performance.now() - t0));
+    }
+  }
+
+  /** Click semantics: same single-bin range toggles off, otherwise replace. */
   function setRange(dim, range) {
-    filters.update((f) => {
+    commit((f) => {
       const cur = f[dim];
       const same =
         cur !== null &&
@@ -203,8 +225,23 @@ function buildDashboard(decoded) {
       return { ...f, [dim]: same ? null : range };
     });
   }
+
+  /**
+   * Drag-brush semantics: the brushed value REPLACES the dimension's filter
+   * (no toggle), called live once per animation frame while dragging.
+   */
+  const sameFilterValue = (a, b) => {
+    if (a === b) return true;
+    if (a === null || b === null || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
+  function setBrush(dim, value) {
+    commit((f) => (sameFilterValue(f[dim], value) ? f : { ...f, [dim]: value }));
+  }
+
   function toggleIn(dim, value) {
-    filters.update((f) => {
+    commit((f) => {
       const cur = f[dim] ?? [];
       const next = cur.includes(value)
         ? cur.filter((v) => v !== value)
@@ -213,8 +250,8 @@ function buildDashboard(decoded) {
     });
   }
   const clearDim = (dim) =>
-    filters.update((f) => (f[dim] === null ? f : { ...f, [dim]: null }));
-  const clearAll = () => filters.set({ ...EMPTY_FILTERS });
+    commit((f) => (f[dim] === null ? f : { ...f, [dim]: null }));
+  const clearAll = () => commit(() => ({ ...EMPTY_FILTERS }));
 
   // ---- bin labels -----------------------------------------------------------
   const fareLabel = (b) =>
@@ -230,16 +267,22 @@ function buildDashboard(decoded) {
         filtered: fareCounts,
         selected: fareSel,
         range: fareRange,
+        dim: "fare",
         label: fareLabel,
         onPick: (r) => setRange("fare", r),
+        onBrush: (r) => setBrush("fare", r),
+        onClear: () => clearDim("fare"),
       })}
       ${createRangeHistogram({
         title: "Pickup hour of day",
         full: fullCounts.hour,
         filtered: hourCounts,
         selected: hourSel,
+        dim: "hour",
         label: hourLabel,
         onPick: (r) => setRange("hour", r),
+        onBrush: (r) => setBrush("hour", r),
+        onClear: () => clearDim("hour"),
       })}
       ${createCategoryChart({
         title: "Borough",
@@ -248,6 +291,8 @@ function buildDashboard(decoded) {
         filtered: boroughCounts,
         selected: boroughSel,
         onToggle: (b) => toggleIn("borough", b),
+        onBrush: (ids) => setBrush("borough", ids),
+        onClear: () => clearDim("borough"),
       })}
       ${createHeatmap({
         title: "Weekday × hour",
@@ -255,6 +300,8 @@ function buildDashboard(decoded) {
         filtered: cellCounts,
         selected: cellSel,
         onToggle: (c) => toggleIn("cell", c),
+        onBrush: (cells) => setBrush("cell", cells),
+        onClear: () => clearDim("cell"),
       })}
     </section>
   `;
@@ -377,6 +424,10 @@ function buildDashboard(decoded) {
     </div>
   `;
 
+  // ---- optional perf readout (requirement 7): filter write → settle latency
+  const perfText = computed(() => `filter recompute: ${recomputeMs().toFixed(1)} ms`);
+  const perfHidden = computed(() => !perfOn());
+
   // ---- assemble ---------------------------------------------------------------
   const view = html`
     <div class="layout">
@@ -397,8 +448,12 @@ function buildDashboard(decoded) {
       ${tableScroll}
       <footer class="colophon">
         signal → computed filters → effects → SVG · no chart lib, no vDOM,
-        no runtime deps
+        no runtime deps ·
+        <button class="perf-toggle" onclick=${() => perfOn.update((v) => !v)}>
+          recompute ms
+        </button>
       </footer>
+      <div class="perf-hud" hidden=${perfHidden}>${perfText}</div>
     </div>
   `;
 

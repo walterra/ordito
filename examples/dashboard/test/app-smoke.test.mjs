@@ -6,6 +6,9 @@
  *
  * jsdom is a repo devDependency (test-only; the demo itself stays
  * zero-dependency). Skipped gracefully if the dataset has not been generated.
+ *
+ * Interactions are dispatched as pointer events (the charts use pointer
+ * events + capture for the drag-brush gesture), not mouse events.
  */
 
 import test from "node:test";
@@ -73,6 +76,7 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     assert.ok(rows.length > 0 && rows.length < 100, `windowed rows: ${rows.length}`);
 
     // --- cross-filter: click the JFK bar in the borough chart ----------------
+    // (a click = pointerdown + pointerup below the drag slop, no movement)
     const boroughChart = [...app.querySelectorAll(".chart")].find((c) =>
       c.querySelector("h3")?.textContent === "Borough",
     );
@@ -86,7 +90,10 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     });
     // JFK is bar index 4: x = PLOT_X + 4 * (barW + gap) + barW / 2 ≈ 254.
     boroughSvg.dispatchEvent(
-      new dom.window.MouseEvent("click", { bubbles: true, clientX: 254, clientY: 60 }),
+      new dom.window.MouseEvent("pointerdown", { bubbles: true, clientX: 254, clientY: 60 }),
+    );
+    boroughSvg.dispatchEvent(
+      new dom.window.MouseEvent("pointerup", { bubbles: true, clientX: 254, clientY: 60 }),
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -109,6 +116,7 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     );
 
     // --- drag a bin range on the fare histogram ------------------------------
+    // (pointer events, captured on the svg: both down and up target the chart)
     const fareChart = [...app.querySelectorAll(".chart")].find((c) =>
       c.querySelector("h3")?.textContent === "Fare per trip",
     );
@@ -123,7 +131,10 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     fareSvg.dispatchEvent(
       new dom.window.MouseEvent("pointerdown", { bubbles: true, clientX: binX(8), clientY: 60 }),
     );
-    dom.window.dispatchEvent(
+    fareSvg.dispatchEvent(
+      new dom.window.MouseEvent("pointermove", { bubbles: true, clientX: binX(12), clientY: 60 }),
+    );
+    fareSvg.dispatchEvent(
       new dom.window.MouseEvent("pointerup", { bubbles: true, clientX: binX(12), clientY: 60 }),
     );
     await new Promise((r) => setTimeout(r, 50));
@@ -135,15 +146,25 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
       "200,000",
       "fare range filtered the set",
     );
-    // Clicking the same range again toggles it off.
+    // Dragging the same range again REPLACES it with an identical value
+    // (brush semantics: no toggle-off on drags).
     fareSvg.dispatchEvent(
       new dom.window.MouseEvent("pointerdown", { bubbles: true, clientX: binX(8), clientY: 60 }),
     );
-    dom.window.dispatchEvent(
+    fareSvg.dispatchEvent(
+      new dom.window.MouseEvent("pointermove", { bubbles: true, clientX: binX(12), clientY: 60 }),
+    );
+    fareSvg.dispatchEvent(
       new dom.window.MouseEvent("pointerup", { bubbles: true, clientX: binX(12), clientY: 60 }),
     );
     await new Promise((r) => setTimeout(r, 50));
-    assert.equal(app.querySelectorAll(".chip").length, 0, "same drag toggles the filter off");
+    assert.equal(app.querySelectorAll(".chip").length, 1, "re-drag of the same range keeps the filter");
+    // Double-click clears the dimension.
+    fareSvg.dispatchEvent(
+      new dom.window.MouseEvent("dblclick", { bubbles: true, clientX: binX(8), clientY: 60 }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(app.querySelectorAll(".chip").length, 0, "double-click clears the dimension");
   } finally {
     globalThis.fetch = savedFetch;
     for (const [key, value] of Object.entries(saved)) globalThis[key] = value;
