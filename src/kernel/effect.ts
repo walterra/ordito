@@ -1,6 +1,7 @@
 import { schedule } from "./scheduler.ts";
 import { withCollector, type Collector, type Versioned } from "./signal.ts";
 import { getCurrentScope } from "./scope.ts";
+import { nextEffectId, notifyEffectRun } from "./trace.ts";
 
 /** A running reactive computation with a lifecycle. */
 export interface Effect {
@@ -23,6 +24,8 @@ export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effec
   let paused = false;
   let deps: Array<() => void> = [];
   let userCleanup: (() => void) | undefined;
+  const id = nextEffectId();
+  let runs = 0;
 
   const collector: Collector = {
     track(node: Versioned): void {
@@ -44,6 +47,8 @@ export function effect(fn: (onCleanup: (cb: () => void) => void) => void): Effec
         userCleanup = cb;
       });
     });
+    runs += 1;
+    notifyEffectRun(id, runs);
   }
 
   const api: Effect = {
