@@ -18,6 +18,11 @@
  *   contiguous span of categories.
  * - heatmap: click cells to toggle weekday×hour cells; drag to brush the
  *   bounding box of cells.
+ * - EXISTING selections are manipulable: press-drag INSIDE the current brush
+ *   band MOVES the selection (translated by the drag delta, live); press-
+ *   drag within ~6px of either EDGE RESIZES that edge (clamped so the
+ *   selection never inverts or leaves the chart). Drags outside the band
+ *   keep the create-new behavior above.
  * - double-click (or the filter chip's ✕) clears the dimension.
  * - hover: a per-chart readout line shows the hovered bin's counts.
  */
@@ -60,6 +65,33 @@ function chartResult(bodyTemplate, effects) {
 /** Movement below this (client px) counts as a click, not a drag. */
 const DRAG_SLOP_PX = 4;
 
+/** Distance from a band edge (client px) that grabs it for resizing. */
+const EDGE_GRAB_PX = 6;
+
+/**
+ * Pointer position in viewBox units, plus the viewBox-units-per-client-px
+ * scale on both axes (hit tests work in viewBox coords but the edge-grab
+ * tolerance is a client-px distance). Null when the chart has no layout.
+ */
+function pointerInVB(svg, e, vbH) {
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const kx = VB_W / rect.width;
+  const ky = vbH / rect.height;
+  return {
+    x: (e.clientX - rect.left) * kx,
+    y: (e.clientY - rect.top) * ky,
+    kx,
+    ky,
+  };
+}
+
+/** Translate `lo + d` clamped so a [lo, hi] window stays in [0, max] and
+ *  never inverts (lo <= hi). Used by the move/resize transforms below. */
+function shiftClamp(lo, hi, d, max) {
+  return Math.max(0, Math.min(max - (hi - lo), lo + d));
+}
+
 /** requestAnimationFrame with a setTimeout fallback (jsdom / non-visual envs). */
 function scheduleFrame(fn) {
   if (typeof requestAnimationFrame === "function") {
@@ -83,6 +115,13 @@ function scheduleFrame(fn) {
  * edge, and the pointerup on the captured element finalizes a release that
  * happens outside the chart.
  *
+ * A pointerdown that lands ON the existing brush band (if any) is a
+ * manipulation, not a new selection: `hitTest(e, pos)` inspects the current
+ * selection at press time and returns a hit descriptor (move, or resize of
+ * one edge) or null for create-new; `dragHit(hit, start, now)` then maps the
+ * drag onto the base selection it captured. Everything else runs the
+ * create-new path through `select`.
+ *
  * opts:
  * - posFromEvent(e) => number | null  clamped position under the pointer
  * - select(start, now) => value       selection value for a (start, now) pair
@@ -90,9 +129,11 @@ function scheduleFrame(fn) {
  * - onBrush(value)                    live commit of the filter value
  * - onClick(pos)                      pointer gesture without drag movement
  * - onClear()                         double-click clears the dimension
+ * - hitTest(e, pos) => hit | null     grab an existing selection (optional)
+ * - dragHit(hit, start, now) => value transform a grab-drag (optional)
  */
 function attachBrush(svg, opts) {
-  const { posFromEvent, select, preview, onBrush, onClick, onClear } = opts;
+  const { posFromEvent, select, preview, onBrush, onClick, onClear, hitTest, dragHit } = opts;
   let gesture = null;
   let frame = null;
   let queued = null;
@@ -114,7 +155,10 @@ function attachBrush(svg, opts) {
     if (e.button !== undefined && e.button !== 0) return;
     const pos = posFromEvent(e);
     if (pos === null) return;
-    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, start: pos, moved: false };
+    // A press on the existing band grabs it (move / resize that edge);
+    // anywhere else starts a fresh create-new selection.
+    const hit = hitTest === undefined ? null : hitTest(e, pos);
+    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, start: pos, moved: false, hit };
     e.preventDefault();
     // Capture so moves/releases keep coming to the chart even once the
     // pointer slides off it (or the page). jsdom lacks the API — best effort.
@@ -129,7 +173,9 @@ function attachBrush(svg, opts) {
     gesture.moved = true;
     const pos = posFromEvent(e);
     if (pos === null) return; // outside the chart: keep the last clamped pos
-    const value = select(gesture.start, pos);
+    const value = gesture.hit !== null
+      ? dragHit(gesture.hit, gesture.start, pos)
+      : select(gesture.start, pos);
     preview(value); // the band tracks the pointer on every raw move …
     queued = value; // … the filter signal itself commits at most once per frame
     if (frame === null) frame = scheduleFrame(flush);
@@ -137,13 +183,13 @@ function attachBrush(svg, opts) {
 
   const finish = (e) => {
     if (gesture === null || e.pointerId !== gesture.id) return;
-    const { start, moved } = gesture;
+    const { start, moved, hit } = gesture;
     gesture = null;
     cancelFrame(); // never let a queued frame clobber the final value
     try { svg.releasePointerCapture?.(e.pointerId); } catch { /* unsupported */ }
     if (moved) {
       const pos = posFromEvent(e) ?? start;
-      const value = select(start, pos);
+      const value = hit !== null ? dragHit(hit, start, pos) : select(start, pos);
       preview(value);
       onBrush(value); // synchronous final commit (release outside lands here)
     } else {
@@ -247,7 +293,6 @@ export function createRangeHistogram(opts) {
       </figcaption>
       <div class="chart-svg-slot"></div>
       <p class="chart-readout" data-readout></p>
-      <p class="chart-hint">click a bar to filter · drag to brush a range · double-click clears</p>
     </figure>
   `;
   body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
@@ -302,6 +347,39 @@ export function createRangeHistogram(opts) {
     const bin = Math.floor((x - PLOT_X) / binW);
     return bin < 0 ? 0 : bin >= count ? count - 1 : bin;
   };
+  // ----- manipulating an existing selection: move / resize ------------------
+  // The grab test runs in viewBox units at pointerdown: within EDGE_GRAB_PX
+  // (client px) of a band edge grabs that edge for resizing, otherwise a
+  // press inside the band grabs the whole selection for moving; anything
+  // else is a create-new drag. The transforms translate the captured base
+  // selection by the drag delta (in bins), clamped to the chart.
+  const hitTest = (e) => {
+    const sel = selected();
+    if (sel === null) return null;
+    const p = pointerInVB(svg, e, VB_H);
+    if (p === null) return null;
+    const tol = EDGE_GRAB_PX * p.kx;
+    const left = PLOT_X + sel[0] * binW;
+    const right = PLOT_X + (sel[1] + 1) * binW;
+    if (Math.abs(p.x - left) <= tol) return { mode: "resize-lo", base: sel };
+    if (Math.abs(p.x - right) <= tol) return { mode: "resize-hi", base: sel };
+    if (p.x >= left && p.x <= right) return { mode: "move", base: sel };
+    return null;
+  };
+  const dragHit = (hit, startPos, pos) => {
+    const d = pos - startPos;
+    const [lo, hi] = hit.base;
+    switch (hit.mode) {
+      case "move": {
+        const nlo = shiftClamp(lo, hi, d, count - 1);
+        return [nlo, nlo + hi - lo];
+      }
+      case "resize-lo":
+        return [Math.max(0, Math.min(hi, lo + d)), hi];
+      default:
+        return [lo, Math.max(lo, Math.min(count - 1, hi + d))];
+    }
+  };
   attachBrush(svg, {
     posFromEvent,
     // Normalizing min/max here handles drags in either direction.
@@ -310,6 +388,8 @@ export function createRangeHistogram(opts) {
     onBrush,
     onClick: (b) => onPick([b, b]), // single-bin click (the app toggles it off)
     onClear,
+    hitTest,
+    dragHit,
   });
   const onMove = (e) => {
     const b = posFromEvent(e);
@@ -405,7 +485,6 @@ export function createCategoryChart(opts) {
       </figcaption>
       <div class="chart-svg-slot"></div>
       <p class="chart-readout" data-readout></p>
-      <p class="chart-hint">click bars to toggle · drag to brush a span · double-click clears</p>
     </figure>
   `;
   const slot = body.fragment.querySelector(".chart-svg-slot");
@@ -424,21 +503,60 @@ export function createCategoryChart(opts) {
     const b = Math.floor((x - PLOT_X) / (barW + gap));
     return b < 0 ? 0 : b >= count ? count - 1 : b;
   };
+  // ----- manipulating an existing selection: move / resize ------------------
+  // The band spans the selection's min..max; a press on the band moves it,
+  // a press within EDGE_GRAB_PX of an edge resizes that edge. The result is
+  // the contiguous id list of the moved/resized span.
+  const spanOf = (sel) => [Math.min(...sel), Math.max(...sel)];
+  const idsInRange = (lo, hi) => {
+    const out = [];
+    for (let i = lo; i <= hi; i++) out.push(i);
+    return out;
+  };
+  const hitTest = (e) => {
+    const sel = selected();
+    if (sel === null || sel.length === 0) return null;
+    const p = pointerInVB(svg, e, VB_H);
+    if (p === null) return null;
+    const tol = EDGE_GRAB_PX * p.kx;
+    const [lo, hi] = spanOf(sel);
+    const left = PLOT_X + lo * (barW + gap);
+    const right = PLOT_X + (hi + 1) * (barW + gap);
+    if (Math.abs(p.x - left) <= tol) return { mode: "resize-lo", base: [lo, hi] };
+    if (Math.abs(p.x - right) <= tol) return { mode: "resize-hi", base: [lo, hi] };
+    if (p.x >= left && p.x <= right) return { mode: "move", base: [lo, hi] };
+    return null;
+  };
+  const dragHit = (hit, startPos, pos) => {
+    const d = pos - startPos;
+    let [lo, hi] = hit.base;
+    switch (hit.mode) {
+      case "move": {
+        const nlo = shiftClamp(lo, hi, d, count - 1);
+        lo = nlo;
+        hi = nlo + (hit.base[1] - hit.base[0]);
+        break;
+      }
+      case "resize-lo":
+        lo = Math.max(0, Math.min(hi, lo + d));
+        break;
+      default:
+        hi = Math.max(lo, Math.min(count - 1, hi + d));
+        break;
+    }
+    return idsInRange(lo, hi);
+  };
   attachBrush(svg, {
     posFromEvent,
     // Brushed span = the contiguous ids from the start to the current bar,
     // normalized for either drag direction. It REPLACES the dimension.
-    select: (a, b) => {
-      const lo = Math.min(a, b);
-      const hi = Math.max(a, b);
-      const out = [];
-      for (let i = lo; i <= hi; i++) out.push(i);
-      return out;
-    },
+    select: (a, b) => idsInRange(Math.min(a, b), Math.max(a, b)),
     preview: renderBand,
     onBrush,
     onClick: (b) => onToggle(b),
     onClear,
+    hitTest,
+    dragHit,
   });
   const onMove = (e) => hoverSig.set(posFromEvent(e) ?? -1);
   const onLeave = () => hoverSig.set(-1);
@@ -572,7 +690,6 @@ export function createHeatmap(opts) {
       </figcaption>
       <div class="chart-svg-slot"></div>
       <p class="chart-readout" data-readout></p>
-      <p class="chart-hint">click cells to toggle · drag to brush the grid · double-click clears</p>
     </figure>
   `;
   body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
@@ -594,13 +711,82 @@ export function createHeatmap(opts) {
     const wdc = wd < 0 ? 0 : wd >= WEEK ? WEEK - 1 : wd;
     return wdc * HOURS + hc;
   };
-  const selectBox = (a, b) => {
-    const { wd0, wd1, h0, h1 } = spanBox(a, b);
+  const HEAT_VB_H = Y0 + WEEK * CELL_H + 22;
+  const cellsOfBox = ({ wd0, wd1, h0, h1 }) => {
     const out = [];
     for (let wd = wd0; wd <= wd1; wd++) {
       for (let h = h0; h <= h1; h++) out.push(wd * HOURS + h);
     }
     return out;
+  };
+  const selectBox = (a, b) => cellsOfBox(spanBox(a, b));
+  // ----- manipulating an existing selection: move / resize ------------------
+  // The band is the selection's bounding box. A press inside moves the whole
+  // box; a press within EDGE_GRAB_PX of an edge resizes that edge — the
+  // left/right edges resize the hour range, the top/bottom edges the weekday
+  // range (a corner press takes the hour edge first). All clamped to the grid.
+  const boxOf = (sel) => {
+    let wd0 = WEEK - 1, wd1 = 0, h0 = HOURS - 1, h1 = 0;
+    for (const c of sel) {
+      const wd = Math.floor(c / HOURS);
+      const h = c % HOURS;
+      if (wd < wd0) wd0 = wd;
+      if (wd > wd1) wd1 = wd;
+      if (h < h0) h0 = h;
+      if (h > h1) h1 = h;
+    }
+    return { wd0, wd1, h0, h1 };
+  };
+  const hitTest = (e) => {
+    const sel = selected();
+    if (sel === null || sel.length === 0) return null;
+    const p = pointerInVB(svg, e, HEAT_VB_H);
+    if (p === null) return null;
+    const base = boxOf(sel);
+    const bx = X0 + base.h0 * CELL_W;
+    const bw = (base.h1 - base.h0 + 1) * CELL_W;
+    const by = Y0 + base.wd0 * CELL_H;
+    const bh = (base.wd1 - base.wd0 + 1) * CELL_H;
+    const tolX = EDGE_GRAB_PX * p.kx;
+    const tolY = EDGE_GRAB_PX * p.ky;
+    const inX = p.x >= bx && p.x <= bx + bw;
+    const inY = p.y >= by && p.y <= by + bh;
+    if (Math.abs(p.x - bx) <= tolX && inY) return { mode: "resize-h-lo", base };
+    if (Math.abs(p.x - (bx + bw)) <= tolX && inY) return { mode: "resize-h-hi", base };
+    if (Math.abs(p.y - by) <= tolY && inX) return { mode: "resize-wd-lo", base };
+    if (Math.abs(p.y - (by + bh)) <= tolY && inX) return { mode: "resize-wd-hi", base };
+    if (inX && inY) return { mode: "move", base };
+    return null;
+  };
+  const dragHit = (hit, startPos, pos) => {
+    const dwd = Math.floor(pos / HOURS) - Math.floor(startPos / HOURS);
+    const dh = (pos % HOURS) - (startPos % HOURS);
+    const { wd0, wd1, h0, h1 } = hit.base;
+    const box = { wd0, wd1, h0, h1 };
+    switch (hit.mode) {
+      case "move": {
+        const wlo = shiftClamp(wd0, wd1, dwd, WEEK - 1);
+        const hlo = shiftClamp(h0, h1, dh, HOURS - 1);
+        box.wd0 = wlo;
+        box.wd1 = wlo + (wd1 - wd0);
+        box.h0 = hlo;
+        box.h1 = hlo + (h1 - h0);
+        break;
+      }
+      case "resize-h-lo":
+        box.h0 = Math.max(0, Math.min(box.h1, h0 + dh));
+        break;
+      case "resize-h-hi":
+        box.h1 = Math.max(box.h0, Math.min(HOURS - 1, h1 + dh));
+        break;
+      case "resize-wd-lo":
+        box.wd0 = Math.max(0, Math.min(box.wd1, wd0 + dwd));
+        break;
+      default:
+        box.wd1 = Math.max(box.wd0, Math.min(WEEK - 1, wd1 + dwd));
+        break;
+    }
+    return cellsOfBox(box);
   };
   attachBrush(svg, {
     posFromEvent,
@@ -609,6 +795,8 @@ export function createHeatmap(opts) {
     onBrush,
     onClick: (c) => onToggle(c),
     onClear,
+    hitTest,
+    dragHit,
   });
   const onMove = (e) => hoverSig.set(posFromEvent(e) ?? -1);
   const onLeave = () => hoverSig.set(-1);
