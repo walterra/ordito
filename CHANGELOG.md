@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+### Minor Changes
+
+- [#7](https://github.com/walterra/ordito/pull/7) [`853aff7`](https://github.com/walterra/ordito/commit/853aff7fcf2c40341690d48b41cb42d754cbb342) - feat(arrow): first-party Arrow IPC stream reader — arrowTable() decodes primitive columns (bool/int/uint/float/utf8, validity bitmaps, multi-batch append) into zero-copy Tables; dev-only apache-arrow fixture generator; dictionaries documented as unsupported until v0.5.
+
+- [#5](https://github.com/walterra/ordito/pull/5) [`6951933`](https://github.com/walterra/ordito/commit/6951933442b5ee4fe8274b7b3a0c31a55ee65b16) - feat(ssr): DOM-adopt hydration — `hydrate(root, component)` wires a template's bindings onto server-rendered markup instead of creating new nodes: structure elements keep their node identity, attribute slots bind onto the corresponding existing attributes, and text slots bind onto existing text nodes (or an inserted empty marker when the slot is not the parent's only text content), so signal updates, two-way inputs, and listeners are live immediately after hydration. Works for both `html()` templates and `compile()` factories, throws a clear "ordito: hydration mismatch at ..." error on structural mismatch (never a silent re-render), and composes with resource-cache state resumability — pair `hydrate()` with `rehydrate()` for flash-free first paint of resource-driven views.
+
+- [#6](https://github.com/walterra/ordito/pull/6) [`02e715e`](https://github.com/walterra/ordito/commit/02e715e9130dbd68a2efe44bb9a04f71e41210b4) - feat(devtools): startTracing() — effect-run and DOM-write counters making "change X wakes exactly {Y}" and wasted-update budgets testable assertions (the FCTS primitive from design plan §8); effect runs are counted through a new internal kernel hook (effects are never wrapped) and DOM writes via a MutationObserver when a document exists, with zero overhead when no trace is active.
+
 ## 0.3.1
 
 ### Patch Changes
