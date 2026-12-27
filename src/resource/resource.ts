@@ -8,7 +8,13 @@
  * has passed.
  */
 
-import { applyOptimisticWrite, getEntry, peekEntry, type CacheEntry } from "./cache.ts";
+import {
+  applyOptimisticWrite,
+  forEachEntry,
+  getEntry,
+  peekEntry,
+  type CacheEntry,
+} from "./cache.ts";
 
 let nextId = 0;
 
@@ -157,6 +163,117 @@ export function resource<T>(
 }
 
 /**
+ * Separator used by {@link resourceKey} to join key segments. Segments must
+ * not contain this character (it is invisible control code U+001F).
+ */
+const KEY_SEPARATOR = "\u001f";
+
+/**
+ * A cache-key prefix for the introspection APIs: either a pre-serialized key
+ * string, or an array of segments to serialize with {@link resourceKey}
+ * (e.g. `["todos", "byDueDate"]`).
+ */
+export type ResourceKeyPrefix = string | ReadonlyArray<string | number>;
+
+/**
+ * Serialize key segments into a canonical resource-key string: the stringified
+ * segments joined by the invisible U+001F separator. Build resource keys with
+ * this so the prefix APIs ({@link listResourceKeys}, {@link peekResource},
+ * {@link invalidateResources}) can match them:
+ *
+ * ```ts
+ * const key = resourceKey("todos", "byDueDate", "2026-01-01", "2026-01-08");
+ * resource(fetcher, { key });
+ * invalidateResources(["todos", "byDueDate"]);
+ * ```
+ *
+ * Segments are stringified with String(), so numbers and strings both work;
+ * segments must not contain U+001F.
+ */
+export function resourceKey(...segments: ReadonlyArray<string | number>): string {
+  return segments.map((segment) => String(segment)).join(KEY_SEPARATOR);
+}
+
+/** Serialize a prefix argument to its canonical string form. */
+function serializePrefix(prefix: ResourceKeyPrefix): string {
+  return typeof prefix === "string" ? prefix : resourceKey(...prefix);
+}
+
+/** A key matches a prefix when it equals it or its next segment starts with the separator. */
+function matchesKeyPrefix(key: string, prefix: string): boolean {
+  return key === prefix || key.startsWith(prefix + KEY_SEPARATOR);
+}
+
+/**
+ * Enumerate the cache registry's keys, in insertion order. With a `prefix`,
+ * only keys equal to it — or having it as a leading segment sequence (e.g.
+ * `["todos", "byDueDate"]` against `resourceKey("todos", "byDueDate", ...)`,
+ * a plain string prefix likewise) — are returned. Prefix matching is purely
+ * structural: it says nothing about what an entry fetches or holds.
+ */
+export function listResourceKeys(prefix?: ResourceKeyPrefix): string[] {
+  const base = prefix === undefined ? undefined : serializePrefix(prefix);
+  const keys: string[] = [];
+  forEachEntry((key) => {
+    if (base === undefined || matchesKeyPrefix(key, base)) keys.push(key);
+  });
+  return keys;
+}
+
+/**
+ * Untracked snapshot read of the data cached under the exact `key`: returns
+ * the entry's current data without recording a dependency and without
+ * triggering a fetch. Returns `undefined` when the key is unknown or when the
+ * entry holds no data yet (pending / never settled). For status, error and
+ * updatedAt alongside the data, read the Resource instance (`peek()`).
+ */
+export function peekResource<T>(key: string): T | undefined {
+  const entry = peekEntry(key);
+  if (entry === undefined) return undefined;
+  return (entry.stateSignal.peek() as ResourceState<T>).data;
+}
+
+/** Mark an entry stale (when it holds data) and kick its own fetcher. Returns whether it was invalidated. */
+function invalidateEntry(entry: CacheEntry<unknown>): boolean {
+  const state = entry.stateSignal.peek();
+  if (state.status === "pending" || state.data === undefined) return false;
+  entry.stateSignal.set({
+    status: "stale",
+    data: state.data,
+    error: state.error,
+    updatedAt: state.updatedAt,
+  });
+  void entry.refetch?.();
+  return true;
+}
+
+/**
+ * PREFIX invalidation: every cache entry whose key starts with `prefix`
+ * (same matching rules as {@link listResourceKeys}) is marked stale and
+ * revalidated in the background. Returns how many entries were invalidated
+ * (matched entries with settled data; pending entries with no data are
+ * skipped, like exact-key invalidateResource).
+ *
+ * Prefix-hit semantics when fetchers differ: a prefix hit asserts nothing
+ * about fetchers — entries under one prefix may have been created by
+ * different resource() calls with different fetchers (different date
+ * ranges, filters, endpoints). Invalidation therefore revalidates each hit
+ * with its own fetcher — the refresh closure of the most recent resource()
+ * created for that key — and never applies one entry's fetcher to another.
+ * Hits with no fetch closure (e.g. provisional entries written by
+ * updateResource alone, or entries whose resource was dropped) have nothing
+ * to revalidate with and are only marked stale.
+ */
+export function invalidateResources(prefix: ResourceKeyPrefix): number {
+  const base = serializePrefix(prefix);
+  let invalidated = 0;
+  forEachEntry((key, entry) => {
+    if (matchesKeyPrefix(key, base) && invalidateEntry(entry)) invalidated += 1;
+  });
+  return invalidated;
+}
+
+/**
  * Write a value into the cache registry under the exact `key`: `patcher` is
  * called with the entry's current data (or `undefined` when there is none)
  * and its result becomes the entry's new data. The write stamps a new kernel
@@ -193,8 +310,5 @@ export function updateResource<T>(
 export function invalidateResource(key: string): void {
   const entry = peekEntry(key);
   if (entry === undefined) return;
-  const state = entry.stateSignal.peek();
-  if (state.status === "pending" || state.data === undefined) return;
-  entry.stateSignal.set({ status: "stale", data: state.data, error: state.error, updatedAt: state.updatedAt });
-  void entry.refetch?.();
+  invalidateEntry(entry);
 }
