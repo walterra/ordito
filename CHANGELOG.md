@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- [#24](https://github.com/walterra/ordito/pull/24) [`fd1678d`](https://github.com/walterra/ordito/commit/fd1678d9c7c2dafa359463d76b867fb418c177f5) - feat(arrow): dictionary-encoded fields decode into materialized columns — utf8 and primitive dictionaries, per-batch dictionary messages, ordered/unordered; closes the v0.4 "unsupported" limitation.
+
+- [#26](https://github.com/walterra/ordito/pull/26) [`529d38f`](https://github.com/walterra/ordito/commit/529d38f319a08fb60b1f79c20b05434b2819b17f) - feat(devtools): FCTS conformance harness — assertSelectiveWake() and assertDomWriteBudget() turn design-plan §8's "change X wakes exactly {Y}" and wasted-update budgets into runnable assertions with precise failure messages; built strictly on startTracing().
+
+- [#25](https://github.com/walterra/ordito/pull/25) [`0b1243b`](https://github.com/walterra/ordito/commit/0b1243bb9e320e2707c52588ce7d44d609e39d2a) - perf(dom): html() template-literal parse caching — each call site's markup is parsed once and reused across every invocation (including keyed list-item re-renders); parseCacheStats() makes the hit/miss behavior observable. Zero behavior change.
+
 ## 0.4.0
 
 ### Minor Changes
