@@ -1,5 +1,16 @@
 # @orditojs/ui-components
 
+## 0.2.0
+
+### Minor Changes
+
+- [#59](https://github.com/walterra/ordito/pull/59) [`7a54ff1`](https://github.com/walterra/ordito/commit/7a54ff1d204b5b974078afa3fb6af07fdf07bde4) - Chat kit: `messageList()` (keyed rendering, stick-to-bottom scroll that yields when the user scrolls up, jump-to-latest), `composer()` (auto-growing textarea, Enter sends / Shift+Enter newline, pending-aware), `toolCard()` (collapsible status card with caller-rendered args/result), and `streamingIndicator()` (status + cancel wired to a core `stream()`). Chat styles ship in `styles.css`.
+
+### Patch Changes
+
+- Updated dependencies [[`6211c6be253ab5f3a9e2f5f75baba1a020be3617`](https://github.com/walterra/ordito/commit/6211c6be253ab5f3a9e2f5f75baba1a020be3617)]:
+  - @orditojs/core@0.8.0
+
 ## 0.1.0
 
 ### Minor Changes

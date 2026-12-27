@@ -1,5 +1,12 @@
 # @orditojs/arrow
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`6211c6be253ab5f3a9e2f5f75baba1a020be3617`](https://github.com/walterra/ordito/commit/6211c6be253ab5f3a9e2f5f75baba1a020be3617)]:
+  - @orditojs/core@0.8.0
+
 ## 0.1.0
 
 ### Minor Changes

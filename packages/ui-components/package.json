@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/ui-components",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "First-party component kit for ordito: button, modal (focus trap + portal), dropdown, popover, tabs, badge, field and navbar built on @orditojs/core's html runtime and overlay primitives, themed through a small hand-written CSS system. No runtime dependencies beyond @orditojs/core.",
   "keywords": [
     "components",

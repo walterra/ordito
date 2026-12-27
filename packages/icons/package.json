@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/icons",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tree-shakable icon components for ordito: per-icon modules, reactive style options, and vendored starter sets (Heroicons outline + a first-party ui set). No runtime dependencies beyond @orditojs/core.",
   "keywords": [
     "icons",
