@@ -39,3 +39,14 @@ export { field, type FieldOptions, type FieldType } from "./field.ts";
 export { navbar, type NavbarOptions, type NavbarItem } from "./navbar.ts";
 export { uiStyles } from "./styles.ts";
 export { cx, cls } from "./classes.ts";
+export {
+  messageList,
+  composer,
+  toolCard,
+  streamingIndicator,
+  type ChatMessage,
+  type MessageListOptions,
+  type ComposerOptions,
+  type ToolCardOptions,
+  type StreamingIndicatorOptions,
+} from "./chat.ts";
