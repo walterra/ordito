@@ -1,0 +1,2 @@
+# Generated dataset (recreate with `node scripts/generate-data.ts`)
+data/*.bin

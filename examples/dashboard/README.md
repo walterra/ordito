@@ -1,0 +1,124 @@
+# ordito — NYC taxi crossfilter dashboard
+
+The flagship demo for [ordito](../../README.md): an interactive
+**crossfilter dashboard** over 200,000 synthetic NYC yellow-taxi trips, with
+**zero third-party dependencies**. No bundler, no chart library, no vDOM —
+just the workspace's own `@orditojs/core`, plain ES modules, and hand-rolled
+SVG.
+
+## What it proves
+
+- **Zero-dep reactivity at scale** — one `signal` holds the filter state;
+  `computed`s derive the filtered row set (a single pass over the table each)
+  and every chart's counts; `effect`s repaint the SVG overlays. A filter
+  change touches exactly the effects that read the changed signal.
+- **The data plane end-to-end** — the dataset ships as one ordito IPC buffer
+  (`encodeTable`), is fetched with a live progress bar inside a keyed
+  `resource()`, and decodes with `decodeTable()` into typed-array columns that
+  are borrowed by the table — never copied.
+- **Crossfilter semantics** — four charts, each filtering on its own
+  dimension; every other chart reflects the filtered counts, while a chart
+  never filters itself (per-dimension `exclude` pass, classic crossfilter).
+- **Virtualization** — 200k filtered rows scroll through `virtualKeyed` over a
+  windowed source: only the visible window (±overscan) ever exists in the DOM,
+  and rows that stay visible keep their exact nodes.
+- **The DOM layer as the whole UI** — `html` / `component` / `mount` render
+  everything; every number on screen is a binding.
+
+## Run it
+
+```sh
+node scripts/generate-data.ts   # deterministic 200k trips → data/trips.bin (~7.6 MiB)
+node server.mjs                 # → http://localhost:4173  (PORT=… to override)
+```
+
+Tests (from the repo root):
+
+```sh
+node --test examples/dashboard/test/*.test.mjs
+```
+
+## The dataset
+
+`scripts/generate-data.ts` — mulberry32 PRNG, **seed 42**, fully deterministic
+(two runs are byte-identical). ~200,000 trips over 30 days
+(2026-11-01 → 11-30), encoded with core's own `encodeTable()`
+(float32 metrics) into ordito's versioned IPC format.
+
+Columns: `ts` (epoch seconds), `day`, `hour`, `weekday`, `borough`
+(Manhattan/Brooklyn/Queens/Bronx/JFK/LGA), `passengers`, `payment`
+(Card/Cash/Split/Other), `distance` km, `duration` min, `fare` USD.
+
+The correlations are the point — cross-filtering *reveals structure*:
+
+- **Rush-hour demand** — weekday trips concentrate in 07–09 and 16–19
+  (weekends shift to midday + late-night nightlife), so the hour histogram
+  shows the twin peaks.
+- **Congestion** — rush hour drops average speed to ~0.55×, so rush-hour rows
+  have longer durations and (via the time-based meter component) higher fares
+  for the same distance. Filter to a rush hour and watch mean duration climb.
+- **Airports** — JFK/LGA boroughs (~12% of trips) have much longer distances,
+  +$6/+$2.50 surcharges, highway speeds, more passengers, and card-heavy
+  payment. Filter borough → JFK and mean fare jumps.
+- **Fare model** — `$2.50 + $2.60/km + $0.35/min` + surcharges: fare, distance
+  and duration correlate but stay independently filterable.
+
+## Charts & filters
+
+Four SVG charts (hand-rolled rects, fixed scale from the full dataset):
+**fare histogram** (36 bins, p98 ceiling), **pickup hour of day**, **borough
+bars**, **weekday × hour heatmap**.
+
+- Muted bars = full dataset; accent bars = the current filtered set.
+- **Click** a bar/cell to filter it; **drag** across histogram bars to filter
+  a bin range; clicking the active selection again (or the chip's ✕, or
+  **Clear all**) removes it. Filters AND together; each chip on the filter bar
+  names its dimension.
+- Numbers panel (total / filtered trips, mean fare, mean duration) and the
+  virtualized trip table are pure bindings off the same computeds.
+
+## Architecture
+
+```
+resource("trips") ──fetch+stream──▶ decodeTable ──▶ borrowed typed-array columns
+                                                        │
+filters = signal({ fare, hour, borough, cell })  ◀── chart interactions
+        │
+        ├─ computed filteredAll  = filteredIndices(cols, filters)        (1 pass)
+        ├─ computed per-dim counts = binCounts(cols, filteredIndices(…, dim)) (4 passes,
+        │    each dimension excluded from its own chart → crossfilter semantics)
+        └─ computed totals = stats(filteredAll)
+                │
+        effects: chart overlay rects, heat-cell opacity, selection outlines,
+                 stat bindings, filter chips, virtualKeyed window
+                │
+        virtualKeyed(filteredWindowedSource) ── only visible rows in the DOM
+```
+
+Everything lives in three plain modules: `src/filters.js` (pure crossfilter
+core — importable from Node and the browser), `src/charts.js` (SVG chart
+components on `html`/`effectScope`), `src/app.js` (signals → computeds →
+effects). `index.html` resolves `@orditojs/core` through an import map pointed
+straight at `packages/core/dist/` — the demo imports the workspace, nothing
+else.
+
+## Performance (from `test/filters.test.mjs`, Node 24+)
+
+| operation | time |
+|---|---|
+| filter pass over 200,000 rows | **~7 ms** (budget: 50 ms) |
+| full crossfilter recompute (5 single passes: numbers panel + 4 charts) | **~27 ms** |
+| dataset on the wire | 7.6 MiB, decoded zero-copy into typed-array views |
+
+The jsdom smoke test (`test/app-smoke.test.mjs`) boots the real app against
+the real dataset and asserts the rendered dashboard cross-filters end to end
+(click a borough, drag a fare range, clear) — jsdom is a test-only devDep;
+the demo itself ships zero dependencies.
+
+## Known limits
+
+- The heatmap and borough charts toggle set membership (not ranges) — classic
+  crossfilter category behavior.
+- Chart geometry is computed once from the full dataset; percent-of-total
+  scaling would need a rescale effect (deliberately left out to keep the
+  "muted = full, accent = filtered" comparison honest).

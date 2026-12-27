@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ordito — NYC taxi crossfilter dashboard</title>
+  <link rel="stylesheet" href="src/style.css" />
+  <!-- No bundler, no npm install for the demo: the import map points
+       straight at the workspace build of @orditojs/core. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "@orditojs/core": "../../packages/core/dist/index.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

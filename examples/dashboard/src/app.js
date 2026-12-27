@@ -1,0 +1,421 @@
+/**
+ * ordito dashboard — the browser app. This is the framework showcase:
+ * every number on screen is a binding, every chart redraw is an effect, and
+ * the whole crossfilter is a handful of signals and computeds.
+ *
+ *   resource()  ── loads + decodes data/trips.bin (ordito IPC, zero-copy)
+ *   signal      ── the filter state (one slot per chart dimension)
+ *   computed    ── filtered row indices (single pass), per-chart counts, stats
+ *   effect      ── chart overlays, virtualized table window, filter chips
+ *   html/mount  ── the view itself; virtualKeyed renders only visible rows
+ */
+
+import {
+  signal,
+  computed,
+  effect,
+  untrack,
+  resource,
+  html,
+  component,
+  mount,
+  decodeTable,
+  virtualKeyed,
+} from "@orditojs/core";
+
+import {
+  BOROUGHS,
+  WEEKDAYS,
+  EMPTY_FILTERS,
+  DIMENSIONS,
+  FARE_BINS,
+  makeRange,
+  filteredIndices,
+  binCounts,
+  stats,
+  describeFilter,
+} from "./filters.js";
+
+import {
+  createRangeHistogram,
+  createCategoryChart,
+  createHeatmap,
+} from "./charts.js";
+
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const pad2 = (n) => String(n).padStart(2, "0");
+const ROW_H = 32; // px, matches the CSS row height
+
+// ---------------------------------------------------------------------------
+// 1. Load: resource() around fetch + decodeTable, with a progress signal.
+// ---------------------------------------------------------------------------
+
+const progress = signal(0);
+
+const trips = resource(async (abortSignal) => {
+  const res = await fetch("data/trips.bin", { signal: abortSignal });
+  if (!res.ok) throw new Error(`data/trips.bin: HTTP ${res.status}`);
+  const declared = Number(res.headers.get("content-length") ?? 0);
+  let buffer;
+  if (res.body) {
+    // Stream the file so the progress bar means something.
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.length;
+      progress.set(declared > 0 ? loaded / declared : Math.min(0.99, loaded / 8e6));
+    }
+    const all = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+      all.set(chunk, offset);
+      offset += chunk.length;
+    }
+    buffer = all.buffer;
+  } else {
+    buffer = await res.arrayBuffer();
+  }
+  progress.set(1);
+  return decodeTable(buffer);
+}, { key: "trips" });
+
+// ---------------------------------------------------------------------------
+// 2. Shell: loading / error / dashboard states driven by the resource.
+// ---------------------------------------------------------------------------
+
+const app = document.getElementById("app");
+
+const Loading = component(() => {
+  const percent = computed(() => `${Math.round(progress() * 100)}%`);
+  const width = computed(() => `${Math.round(progress() * 100)}%`);
+  return html`
+    <div class="loading card">
+      <p class="eyebrow">ordito · zero-dependency demo</p>
+      <h1>Crossfilter dashboard</h1>
+      <p class="muted">
+        Fetching <code>data/trips.bin</code> — an ordito IPC buffer — and
+        decoding it with <code>decodeTable()</code> into zero-copy columns.
+      </p>
+      <div class="progress"><div class="progress-fill" style=${width}></div></div>
+      <p class="progress-label">${percent}</p>
+    </div>
+  `;
+});
+
+const statusDispose = mount(Loading(), app);
+
+let dashboardBuilt = false;
+
+effect(() => {
+  const state = trips();
+  if (state.status === "errored") {
+    app.textContent = "";
+    const err = html`
+      <div class="loading card">
+        <h1>Could not load the dataset</h1>
+        <p class="muted">${String(state.error)}</p>
+        <p class="muted">Run <code>node scripts/generate-data.ts</code> first.</p>
+      </div>
+    `;
+    mount(err, app);
+    return;
+  }
+  if (state.data === undefined || dashboardBuilt) return;
+  dashboardBuilt = true;
+  untrack(() => statusDispose());
+  app.textContent = "";
+  mount(buildDashboard(state.data), app);
+});
+
+// ---------------------------------------------------------------------------
+// 3. Dashboard: columns → signals → computeds → effects.
+// ---------------------------------------------------------------------------
+
+function buildDashboard(decoded) {
+  // Borrowed columns straight out of the decoded table — typed-array views
+  // into the single decode buffer, no copies anywhere.
+  const col = (name) => decoded.column(name).values;
+  const cols = {
+    ts: col("ts"),
+    day: col("day"),
+    hour: col("hour"),
+    weekday: col("weekday"),
+    borough: col("borough"),
+    passengers: col("passengers"),
+    payment: col("payment"),
+    distance: col("distance"),
+    duration: col("duration"),
+    fare: col("fare"),
+  };
+  const n = decoded.rowCount;
+
+  // Histogram geometry, fixed once from the full dataset.
+  const fareRange = makeRange(cols.fare, FARE_BINS);
+  const fullCounts = {
+    fare: binCounts("fare", cols, null, fareRange),
+    hour: binCounts("hour", cols, null, null),
+    borough: binCounts("borough", cols, null, null),
+    cell: binCounts("cell", cols, null, null),
+  };
+
+  // ---- the crossfilter core: one signal, five computeds --------------------
+  const filters = signal({ ...EMPTY_FILTERS });
+
+  const fareSel = computed(() => filters().fare);
+  const hourSel = computed(() => filters().hour);
+  const boroughSel = computed(() => filters().borough);
+  const cellSel = computed(() => filters().cell);
+
+  // The fully filtered index set (single pass), and per-dimension sets that
+  // exclude their own filter so each chart never filters itself (crossfilter
+  // semantics). Every computed below is one O(n) pass, re-run only when a
+  // filter actually changed.
+  const filteredAll = computed(() => filteredIndices(cols, filters(), fareRange));
+  const countsFor = (dim) =>
+    computed(() =>
+      binCounts(
+        dim,
+        cols,
+        filteredIndices(cols, filters(), fareRange, dim),
+        fareRange,
+      ),
+    );
+  const fareCounts = countsFor("fare");
+  const hourCounts = countsFor("hour");
+  const boroughCounts = countsFor("borough");
+  const cellCounts = countsFor("cell");
+
+  const totals = computed(() => stats(filteredAll(), cols));
+
+  // ---- filter setters (each chart filters on its own dimension) ------------
+  function setRange(dim, range) {
+    filters.update((f) => {
+      const cur = f[dim];
+      const same =
+        cur !== null &&
+        range !== null &&
+        cur[0] === range[0] &&
+        cur[1] === range[1];
+      return { ...f, [dim]: same ? null : range };
+    });
+  }
+  function toggleIn(dim, value) {
+    filters.update((f) => {
+      const cur = f[dim] ?? [];
+      const next = cur.includes(value)
+        ? cur.filter((v) => v !== value)
+        : [...cur, value];
+      return { ...f, [dim]: next.length > 0 ? next : null };
+    });
+  }
+  const clearDim = (dim) =>
+    filters.update((f) => (f[dim] === null ? f : { ...f, [dim]: null }));
+  const clearAll = () => filters.set({ ...EMPTY_FILTERS });
+
+  // ---- bin labels -----------------------------------------------------------
+  const fareLabel = (b) =>
+    `$${(fareRange.lo + b * fareRange.width).toFixed(0)}`;
+  const hourLabel = (b) => `${pad2(b)}:00`;
+
+  // ---- charts ---------------------------------------------------------------
+  const charts = html`
+    <section class="charts">
+      ${createRangeHistogram({
+        title: "Fare per trip",
+        full: fullCounts.fare,
+        filtered: fareCounts,
+        selected: fareSel,
+        range: fareRange,
+        label: fareLabel,
+        onPick: (r) => setRange("fare", r),
+      })}
+      ${createRangeHistogram({
+        title: "Pickup hour of day",
+        full: fullCounts.hour,
+        filtered: hourCounts,
+        selected: hourSel,
+        label: hourLabel,
+        onPick: (r) => setRange("hour", r),
+      })}
+      ${createCategoryChart({
+        title: "Borough",
+        labels: BOROUGHS,
+        full: fullCounts.borough,
+        filtered: boroughCounts,
+        selected: boroughSel,
+        onToggle: (b) => toggleIn("borough", b),
+      })}
+      ${createHeatmap({
+        title: "Weekday × hour",
+        full: fullCounts.cell,
+        filtered: cellCounts,
+        selected: cellSel,
+        onToggle: (c) => toggleIn("cell", c),
+      })}
+    </section>
+  `;
+
+  // ---- active-filter bar ----------------------------------------------------
+  const chips = computed(() =>
+    DIMENSIONS.flatMap((dim) => {
+      const text = describeFilter(dim, filters()[dim], fareRange);
+      if (text === null) return [];
+      return [
+        html`
+          <button
+            class="chip"
+            title="Remove this filter"
+            onclick=${() => clearDim(dim)}
+          >
+            <span class="chip-dim">${dim}</span> ${text} <span class="chip-x">✕</span>
+          </button>
+        `,
+      ];
+    }),
+  );
+  const hasFilters = computed(() =>
+    DIMENSIONS.some((dim) => filters()[dim] !== null),
+  );
+  // "Clear all" is disabled only when nothing is filtered.
+  const nothingToClear = computed(() => !hasFilters());
+
+  const filterBar = html`
+    <div class="filters card">
+      <span class="filters-label">Filters</span>
+      <div class="chips">${chips}</div>
+      <button class="clear" disabled=${nothingToClear} onclick=${clearAll}>
+        Clear all
+      </button>
+    </div>
+  `;
+
+  // ---- numbers panel (pure bindings) ----------------------------------------
+  const meanFare = computed(() => `$${totals().meanFare.toFixed(2)}`);
+  const meanDuration = computed(() => `${totals().meanDuration.toFixed(1)} min`);
+  const shownCount = computed(() => fmt(totals().count));
+
+  const numbers = html`
+    <section class="stats">
+      <div class="stat card">
+        <span class="stat-value">${fmt(n)}</span>
+        <span class="stat-label">total trips</span>
+      </div>
+      <div class="stat card accent">
+        <span class="stat-value">${shownCount}</span>
+        <span class="stat-label">filtered trips</span>
+      </div>
+      <div class="stat card">
+        <span class="stat-value">${meanFare}</span>
+        <span class="stat-label">mean fare</span>
+      </div>
+      <div class="stat card">
+        <span class="stat-value">${meanDuration}</span>
+        <span class="stat-label">mean duration</span>
+      </div>
+    </section>
+  `;
+
+  // ---- virtualized trip table -----------------------------------------------
+  // Only the visible window of the filtered set is ever materialized into
+  // row objects; virtualKeyed keeps DOM identity for rows that stay on screen.
+  const scrollTop = signal(0);
+  const viewportHeight = signal(440);
+  const source = {
+    count: () => filteredAll().length, // tracked: filter changes re-window
+    slice(start, end) {
+      const idx = filteredAll.peek();
+      const rows = [];
+      const stop = Math.min(end, idx.length);
+      for (let k = start; k < stop; k++) {
+        const i = idx[k];
+        rows.push({
+          index: k, // position within the filtered set (drives absolute top)
+          id: i,
+          time: formatTime(cols.ts[i]),
+          borough: BOROUGHS[cols.borough[i]],
+          passengers: cols.passengers[i],
+          distance: cols.distance[i],
+          fare: cols.fare[i],
+        });
+      }
+      return rows;
+    },
+  };
+  const rows = virtualKeyed(source, {
+    key: (r) => r.id,
+    viewport: { scrollTop, height: viewportHeight },
+    overscan: 6,
+  }, (r) => html`
+    <div class="row" style=${`top: ${r.index * ROW_H}px`}>
+      <span class="mono">#${r.id}</span>
+      <span>${r.time}</span>
+      <span>${r.borough}</span>
+      <span>${r.passengers}</span>
+      <span>${r.distance.toFixed(2)} km</span>
+      <span class="mono">$${r.fare.toFixed(2)}</span>
+    </div>
+  `);
+
+  const spacerHeight = computed(() => `${filteredAll().length * ROW_H}px`);
+
+  const tableScroll = html`
+    <div class="table-wrap card">
+      <div class="table-head">
+        <span>row</span><span>pickup</span><span>borough</span>
+        <span>pax</span><span>distance</span><span>fare</span>
+      </div>
+      <div class="table-scroll" data-scroll>
+        <div class="table-canvas" style=${spacerHeight}>${rows}</div>
+      </div>
+      <p class="table-note">
+        virtualized — only the visible rows of the filtered set exist in the DOM
+      </p>
+    </div>
+  `;
+
+  // ---- assemble ---------------------------------------------------------------
+  const view = html`
+    <div class="layout">
+      <header class="masthead">
+        <div>
+          <p class="eyebrow">ordito · zero-dependency demo</p>
+          <h1>NYC taxi crossfilter dashboard</h1>
+          <p class="muted">
+            ${fmt(n)} trips over 30 days, decoded from a single ordito IPC
+            buffer. Every chart cross-filters the others; every number below is
+            a live binding.
+          </p>
+        </div>
+      </header>
+      ${numbers}
+      ${filterBar}
+      ${charts}
+      ${tableScroll}
+      <footer class="colophon">
+        signal → computed filters → effects → SVG · no chart lib, no vDOM,
+        no runtime deps
+      </footer>
+    </div>
+  `;
+
+  // Wire the scroll container: scroll + size are ordinary reactive inputs.
+  effect(() => {
+    const scroller = view.fragment.querySelector("[data-scroll]");
+    if (scroller === null) return;
+    const onScroll = () => scrollTop.set(scroller.scrollTop);
+    scroller.addEventListener("scroll", onScroll);
+    viewportHeight.set(scroller.clientHeight || 440);
+  });
+
+  return view;
+}
+
+/** "Sun 08:35" from epoch seconds (dataset spans Nov 2026, UTC). */
+function formatTime(ts) {
+  const d = new Date(ts * 1000);
+  return `${WEEKDAYS[d.getUTCDay()]} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}

@@ -1,0 +1,329 @@
+/**
+ * ordito dashboard — crossfilter core tests (node --test, zero dependencies).
+ *
+ *   node --test examples/dashboard/test/*.test.mjs
+ *
+ * Covers: deterministic generation roundtrip (generate → encode → decode →
+ * 200k rows), histogram binning, filter intersection / removal semantics,
+ * crossfilter exclude semantics, and single-pass performance on 200k rows.
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { encodeTable, decodeTable, rawTable } from "@orditojs/core";
+
+import {
+  genTrips,
+  encodeTrips,
+  FLOAT32_COLUMNS,
+  BOROUGHS,
+} from "../scripts/generate-data.ts";
+
+import {
+  EMPTY_FILTERS,
+  FARE_BINS,
+  HOURS,
+  CELL_COUNT,
+  makeRange,
+  rangeBin,
+  binOf,
+  binCounts,
+  filteredIndices,
+  stats,
+  describeFilter,
+} from "../src/filters.js";
+
+// ---------------------------------------------------------------------------
+// Shared fixture: the demo dataset, generated once.
+// ---------------------------------------------------------------------------
+
+const N = 200_000;
+const columns = genTrips(N, 42);
+const range = makeRange(columns.fare, FARE_BINS);
+
+/** Columns in the array-like shape the browser sees after decodeTable(). */
+function toCols(c) {
+  return {
+    ts: Int32Array.from(c.ts),
+    day: Int32Array.from(c.day),
+    hour: Int32Array.from(c.hour),
+    weekday: Int32Array.from(c.weekday),
+    borough: Int32Array.from(c.borough),
+    passengers: Int32Array.from(c.passengers),
+    payment: Int32Array.from(c.payment),
+    distance: Float32Array.from(c.distance),
+    duration: Float32Array.from(c.duration),
+    fare: Float32Array.from(c.fare),
+  };
+}
+
+const cols = toCols(columns);
+
+test("generation is deterministic (seed 42)", () => {
+  const again = genTrips(N, 42);
+  assert.deepEqual(again.fare, columns.fare);
+  assert.deepEqual(again.hour, columns.hour);
+  assert.deepEqual(again.borough, columns.borough);
+
+  const other = genTrips(1_000, 7);
+  const same = genTrips(1_000, 7);
+  assert.deepEqual(other.fare, same.fare);
+  assert.notDeepEqual(other.fare, genTrips(1_000, 8).fare);
+});
+
+test("generate → encodeTable → decodeTable roundtrip preserves 200k rows", () => {
+  const encoded = encodeTrips(columns);
+  const decoded = decodeTable(encoded);
+
+  assert.equal(decoded.rowCount, N);
+  assert.deepEqual(
+    [...decoded.columnNames].sort(),
+    Object.keys(columns).sort(),
+  );
+
+  // Integer columns come back as int32 views; float32 columns as float32.
+  const gotHour = decoded.column("hour").values;
+  assert.equal(gotHour.length, N);
+  for (const i of [0, 1, 41_999, 123_456, N - 1]) {
+    assert.equal(gotHour[i], columns.hour[i]);
+  }
+  const gotFare = decoded.column("fare").values;
+  assert.ok(gotFare instanceof Float32Array, "fare decodes as float32");
+  for (const i of [0, 7, 99_999, N - 1]) {
+    assert.ok(
+      Math.abs(gotFare[i] - columns.fare[i]) < 0.01,
+      `fare[${i}] ${gotFare[i]} ≈ ${columns.fare[i]}`,
+    );
+  }
+  // Zero-copy: numeric columns are views into the single decode buffer.
+  assert.equal(gotFare.buffer, gotHour.buffer);
+  assert.ok(encoded.byteLength < 12 * 1024 * 1024, "dataset stays a few MB");
+});
+
+test("encode → decode → encode is byte-stable", () => {
+  const a = new Uint8Array(encodeTrips(columns));
+  const decoded = decodeTable(a.buffer.slice(0));
+  const cols2 = toCols({
+    ...columns,
+    fare: decoded.column("fare").values,
+    duration: decoded.column("duration").values,
+    distance: decoded.column("distance").values,
+  });
+  const b = new Uint8Array(
+    encodeTable(
+      rawTable(
+        [
+          { name: "ts", values: cols2.ts },
+          { name: "day", values: cols2.day },
+          { name: "hour", values: cols2.hour },
+          { name: "weekday", values: cols2.weekday },
+          { name: "borough", values: cols2.borough },
+          { name: "passengers", values: cols2.passengers },
+          { name: "payment", values: cols2.payment },
+          { name: "distance", values: cols2.distance },
+          { name: "duration", values: cols2.duration },
+          { name: "fare", values: cols2.fare },
+        ],
+        N,
+      ),
+      { float32: [...FLOAT32_COLUMNS] },
+    ),
+  );
+  assert.equal(b.length, a.length);
+  assert.deepEqual(b, a);
+});
+
+// ---------------------------------------------------------------------------
+// Binning.
+// ---------------------------------------------------------------------------
+
+test("makeRange uses a percentile ceiling, rounded to a friendly number", () => {
+  const r = makeRange([0, 3.2, 57.8], 10);
+  assert.equal(r.lo, 0);
+  assert.ok(r.hi >= 57.8 && r.hi <= 100, `hi=${r.hi}`);
+  assert.equal(r.width, r.hi / 10);
+  assert.equal(r.count, 10);
+  // Outliers do not stretch the range: one huge value keeps the ceiling small.
+  const withOutlier = makeRange([...Array(999).fill(5), 5000], 10);
+  assert.ok(withOutlier.hi <= 10, `hi=${withOutlier.hi}`);
+  // … and rangeBin clamps the outlier into the last bin.
+  assert.equal(rangeBin(5000, withOutlier), withOutlier.count - 1);
+});
+
+test("rangeBin lands edges in the right bins, clamps, rejects non-finite", () => {
+  const r = { lo: 0, hi: 10, width: 2, count: 5 };
+  assert.equal(rangeBin(0, r), 0);
+  assert.equal(rangeBin(1.999, r), 0);
+  assert.equal(rangeBin(2, r), 1);
+  assert.equal(rangeBin(9.99, r), 4);
+  assert.equal(rangeBin(10, r), 4, "max value clamps into the last bin");
+  assert.equal(rangeBin(-5, r), 0, "below-range clamps into the first bin");
+  assert.equal(rangeBin(NaN, r), -1);
+});
+
+test("binCounts sums to the row count for every dimension", () => {
+  for (const dim of ["fare", "hour", "borough", "cell"]) {
+    const counts = binCounts(dim, cols, null, range);
+    const sum = counts.reduce((a, b) => a + b, 0);
+    assert.equal(sum, N, `${dim} histogram covers all rows`);
+  }
+  assert.equal(binCounts("hour", cols, null, null).length, HOURS);
+  assert.equal(binCounts("borough", cols, null, null).length, BOROUGHS.length);
+  assert.equal(binCounts("cell", cols, null, null).length, CELL_COUNT);
+  assert.equal(binCounts("fare", cols, null, range).length, FARE_BINS);
+});
+
+test("binCounts over a subset matches manual counting", () => {
+  const idx = new Uint32Array([0, 1, 2, 3, 4]);
+  const counts = binCounts("borough", cols, idx, null);
+  const manual = new Int32Array(BOROUGHS.length);
+  for (const i of idx) manual[cols.borough[i]]++;
+  assert.deepEqual([...counts], [...manual]);
+});
+
+test("binOf maps rows to (weekday, hour) cells", () => {
+  for (const i of [0, 5_000, 150_000]) {
+    assert.equal(
+      binOf("cell", i, cols, null),
+      cols.weekday[i] * HOURS + cols.hour[i],
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Filter semantics.
+// ---------------------------------------------------------------------------
+
+test("no filters: every row passes", () => {
+  const idx = filteredIndices(cols, EMPTY_FILTERS, range);
+  assert.equal(idx.length, N);
+});
+
+test("filters intersect (AND): each slot narrows the set", () => {
+  // Rush-hour window: bins 7..9 of the hour histogram.
+  const hourOnly = filteredIndices(cols, { ...EMPTY_FILTERS, hour: [7, 9] }, range);
+  assert.ok(hourOnly.length > 0 && hourOnly.length < N);
+
+  // Add a fare range on top: strictly fewer rows, and every survivor is
+  // in both sets.
+  const fare = [4, 8];
+  const both = filteredIndices(cols, { ...EMPTY_FILTERS, hour: [7, 9], fare }, range);
+  assert.ok(both.length <= hourOnly.length);
+
+  const fareSet = new Set(filteredIndices(cols, { ...EMPTY_FILTERS, fare }, range));
+  for (const i of both) {
+    assert.ok(fareSet.has(i), `row ${i} survives both filters`);
+  }
+  // And every row in the intersection is present.
+  const bothSet = new Set(both);
+  for (const i of fareSet) {
+    const h = cols.hour[i];
+    const inRush = h >= 7 && h <= 9;
+    if (inRush) assert.ok(bothSet.has(i), `rush + fare row ${i} kept`);
+  }
+});
+
+test("set filters (boroughs, cells) use membership", () => {
+  const airports = filteredIndices(cols, { ...EMPTY_FILTERS, borough: [4, 5] }, range);
+  assert.ok(airports.length > 0);
+  for (const i of airports) {
+    assert.ok(cols.borough[i] >= 4, "only airport boroughs survive");
+  }
+  // Empty set filter matches nothing; null matches everything.
+  assert.equal(filteredIndices(cols, { ...EMPTY_FILTERS, borough: [] }, range).length, 0);
+});
+
+test("removing a filter restores the previous set (immutability)", () => {
+  const f1 = { ...EMPTY_FILTERS, hour: [16, 18] };
+  const f2 = { ...f1, borough: [0] };
+  const f0 = { ...EMPTY_FILTERS };
+  const n2 = filteredIndices(cols, f2, range).length;
+  const n1 = filteredIndices(cols, f1, range).length;
+  const n0 = filteredIndices(cols, f0, range).length;
+  assert.ok(n2 < n1 && n1 < n0);
+  // The original empty state is untouched by derived states.
+  assert.equal(filteredIndices(cols, f0, range).length, N);
+  assert.equal(filteredIndices(cols, { ...EMPTY_FILTERS, hour: [16, 18] }, range).length, n1);
+});
+
+test("crossfilter exclude: a dimension ignores its own filter", () => {
+  const filters = { ...EMPTY_FILTERS, hour: [7, 9] };
+  const all = filteredIndices(cols, filters, range);
+  // The hour chart's own counts exclude the hour filter …
+  const forHourChart = filteredIndices(cols, filters, range, "hour");
+  const rushCount = forHourChart.reduce(
+    (acc, i) => acc + (cols.hour[i] >= 7 && cols.hour[i] <= 9 ? 1 : 0),
+    0,
+  );
+  assert.equal(rushCount, all.length, "rush rows are what the filter would select");
+  // … while another dimension still applies it.
+  const forFareChart = filteredIndices(cols, filters, range, "fare");
+  for (const i of forFareChart) {
+    assert.ok(cols.hour[i] >= 7 && cols.hour[i] <= 9);
+  }
+});
+
+test("stats aggregate the filtered set in one pass", () => {
+  const idx = filteredIndices(cols, { ...EMPTY_FILTERS, borough: [4] }, range);
+  const s = stats(idx, cols);
+  assert.equal(s.count, idx.length);
+  let fare = 0;
+  for (const i of idx) fare += cols.fare[i];
+  assert.ok(Math.abs(s.meanFare - fare / idx.length) < 1e-3);
+  // Airports skew expensive vs. the global mean.
+  const global = stats(new Uint32Array(Array.from({ length: N }, (_, i) => i)), cols);
+  assert.ok(s.meanFare > global.meanFare);
+  assert.deepEqual(stats(new Uint32Array(0), cols), {
+    count: 0, meanFare: 0, meanDuration: 0, meanDistance: 0,
+  });
+});
+
+test("describeFilter labels every dimension", () => {
+  assert.match(describeFilter("hour", [7, 9], range), /07:00–10:00/);
+  assert.match(describeFilter("borough", [4], range), /JFK/);
+  assert.match(describeFilter("cell", [0], range), /Sun 00:00/);
+  assert.match(describeFilter("fare", [0, 1], range), /^\$/);
+  assert.equal(describeFilter("fare", null, range), null);
+});
+
+// ---------------------------------------------------------------------------
+// Performance: single-pass filtering of the full dataset.
+// ---------------------------------------------------------------------------
+
+test("filtering 200k rows stays under 50ms per pass", () => {
+  const filters = {
+    ...EMPTY_FILTERS,
+    fare: [6, 14],
+    hour: [7, 19],
+    borough: [0, 1, 2, 3, 4, 5],
+    cell: [16, 40, 41],
+  };
+  // Warm up.
+  filteredIndices(cols, filters, range);
+  const t0 = performance.now();
+  const passes = 20;
+  let last = 0;
+  for (let k = 0; k < passes; k++) {
+    last = filteredIndices(cols, filters, range).length;
+  }
+  const perPass = (performance.now() - t0) / passes;
+  assert.ok(last > 0, "filter combo selects a non-empty set");
+  assert.ok(perPass < 50, `filter pass took ${perPass.toFixed(2)}ms (budget 50ms)`);
+  console.log(
+    `    filter pass over ${N.toLocaleString("en-US")} rows: ${perPass.toFixed(2)}ms → ${last.toLocaleString("en-US")} rows`,
+  );
+});
+
+test("per-dimension crossfilter recompute (5 passes) stays under 50ms", () => {
+  const filters = { ...EMPTY_FILTERS, hour: [16, 19], borough: [0, 4] };
+  filteredIndices(cols, filters, range);
+  const t0 = performance.now();
+  filteredIndices(cols, filters, range); // numbers panel
+  for (const dim of ["fare", "hour", "borough", "cell"]) {
+    binCounts(dim, cols, filteredIndices(cols, filters, range, dim), range);
+  }
+  const total = performance.now() - t0;
+  assert.ok(total < 50, `5 chart passes took ${total.toFixed(2)}ms`);
+  console.log(`    5 crossfilter passes: ${total.toFixed(2)}ms`);
+});
