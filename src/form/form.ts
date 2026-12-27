@@ -1,23 +1,50 @@
 /**
  * ordito/form — schema-native forms on the kernel reactive graph.
  *
- * Every field owns a writable {@link Signal} (two-way binding target), a
- * ranked error channel (client > async > server), `touched`/`dirty`
- * bookkeeping, and an optional async validator. Errors live in three
- * independent signals; the public `error` computed ranks them: client
- * beats async beats server, and each resolved channel clears. One kernel
- * effect per field runs sync validation and kicks the async validator on
- * every settled value change. `dispose()` tears everything down via a
- * kernel {@link effectScope}.
+ * Every scalar field owns a writable {@link Signal} (two-way binding
+ * target), a ranked error channel (client > async > server),
+ * `touched`/`dirty` bookkeeping, and an optional async validator. Errors
+ * live in three independent signals; the public `error` computed ranks
+ * them: client beats async beats server, and each resolved channel
+ * clears. One kernel effect per scalar leaf runs sync validation and
+ * kicks the async validator on every settled value change. `dispose()`
+ * tears everything down via a kernel {@link effectScope}.
+ *
+ * ## Structured fields
+ *
+ * Shape members are mapped to APIs by value type: scalars stay
+ * {@link FieldApi}, arrays become {@link ArrayFieldApi} (`addItem` /
+ * `removeAt` plus per-item error channels), and nested objects become
+ * {@link ObjectFieldApi} with a recursive `fields` map. Validation errors
+ * surface per PATH (`tags.0`, `meta.title`, `notes.2.title`) — exactly
+ * one ranked channel per leaf path, with the same precedence rules as
+ * flat fields (client > async > server).
+ *
+ * Dirty tracking is version-stamped, like the rest of the form layer:
+ * every scalar compares its value node's version against a snapshot, and
+ * an array compares its item-list container's version. Structural edits
+ * (`addItem`/`removeAt`) swap in a fresh container, so dirty state
+ * survives structural edits and a removed-then-re-added shape never
+ * silently clears dirtiness; only `reset()` re-snapshots.
+ *
+ * ## Boundary-parser interop
+ *
+ * `createForm(schema, { parse })` accepts a user-supplied boundary
+ * parser — any `(raw: unknown) => { ok: true; value } | { ok: false;
+ * errors }` function from pi-schema, zod, or hand-rolled code. It gates
+ * {@link FormApi.setValues} (raw external payloads land in the error
+ * channel on failure, flow into the field tree on success) and runs as a
+ * submit pre-check. No runtime dependency is added. See
+ * {@link BoundaryParse}.
  */
 
 import { computed, signal, untrack, type Computed, type Signal } from "../kernel/signal.ts";
-import { effect } from "../kernel/effect.ts";
+import { effect, type Effect } from "../kernel/effect.ts";
 import { batch } from "../kernel/scheduler.ts";
 import { effectScope } from "../kernel/scope.ts";
-import type { ObjectSchema } from "./schema.ts";
+import { isArraySchema, ITEM_SCHEMA, type ArraySchema, type ObjectSchema, type Schema } from "./schema.ts";
 
-/** The observable surface of a single form field. */
+/** The observable surface of a single scalar form field. */
 export interface FieldApi<V> {
   /** The field's value — a kernel Signal, safe as a two-way binding target. */
   readonly value: Signal<V | undefined>;
@@ -34,12 +61,113 @@ export interface FieldApi<V> {
   validate(): Promise<string | undefined>;
 }
 
+/** The observable surface of one scalar item of an array field. */
+export interface ScalarItemApi<V> {
+  /** The item's value — a kernel Signal, safe as a two-way binding target. */
+  readonly value: Signal<V | undefined>;
+  /** Ranked single error channel at path `tags.<index>`: client > async > server. */
+  readonly error: Computed<string | undefined>;
+  readonly touched: Signal<boolean>;
+  /** True when the value node's version differs from its snapshot at add/reset. */
+  readonly dirty: Computed<boolean>;
+  setServerError(message: string | undefined): void;
+  setAsyncError(message: string | undefined): void;
+}
+
+/** The observable surface of one structured (object-shaped) item of an array field. */
+export interface ObjectItemApi<T> {
+  /** Recursive leaf APIs at paths like `notes.<index>.title`. */
+  readonly fields: { [K in keyof T]: FieldApiFor<NonNullable<T[K]>> };
+  /** First leaf error in shape order, already ranked. */
+  readonly error: Computed<string | undefined>;
+  readonly touched: Signal<boolean>;
+  /** True when any leaf under this item is dirty. */
+  readonly dirty: Computed<boolean>;
+}
+
+/** Item handle type: scalar leaves expose `value`; structured items expose `fields`. */
+export type ArrayItemApi<I> =
+  I extends object ? ObjectItemApi<I> : ScalarItemApi<Exclude<I, undefined>>;
+
+/** The observable surface of an array-valued field (`tags: array(string())`). */
+export interface ArrayFieldApi<I> {
+  /** The item handles, in order; recomputes on `addItem`/`removeAt`. */
+  readonly items: Computed<readonly ArrayItemApi<I>[]>;
+  /**
+   * Ranked error for the whole field: the array's own channel (shape-level
+   * issues, e.g. `min` violations) wins, then the first item error in index
+   * order — each already ranked client > async > server.
+   */
+  readonly error: Computed<string | undefined>;
+  readonly touched: Signal<boolean>;
+  /** True when the container version differs from its snapshot, or any item is dirty. */
+  readonly dirty: Computed<boolean>;
+  /** True while any item's async validator is in flight. */
+  readonly validating: Computed<boolean>;
+  /**
+   * Append an item. A seeded `value` becomes the item's clean initial
+   * state; either way the form becomes dirty, because a structural edit
+   * bumps the container's version stamp.
+   */
+  addItem(value?: I): ArrayItemApi<I>;
+  /**
+   * Remove the item at `index`. Remaining items keep their value versions
+   * (and dirtiness); index-keyed client errors are re-assigned to the new
+   * order and stale positional server errors are cleared.
+   */
+  removeAt(index: number): void;
+  /** Array-level error (path `tags` itself); items keep their own channels. */
+  setServerError(message: string | undefined): void;
+  setAsyncError(message: string | undefined): void;
+  /** Run sync validation over the subtree now; resolves to the ranked error. */
+  validate(): Promise<string | undefined>;
+}
+
+/** The observable surface of a nested object field (`meta: object({ ... })`). */
+export interface ObjectFieldApi<T> {
+  /** Recursive leaf APIs at paths like `meta.title`. */
+  readonly fields: { [K in keyof T]: FieldApiFor<NonNullable<T[K]>> };
+  /** First leaf error in shape order, already ranked. */
+  readonly error: Computed<string | undefined>;
+  readonly touched: Signal<boolean>;
+  /** True when any leaf under this object is dirty. */
+  readonly dirty: Computed<boolean>;
+  /** True while any leaf's async validator is in flight. */
+  readonly validating: Computed<boolean>;
+  /** Run sync validation over the subtree now; resolves to the ranked error. */
+  validate(): Promise<string | undefined>;
+}
+
+/** Maps a field's value type to the API it exposes: scalar, array, or nested object. */
+export type FieldApiFor<T> =
+  T extends ReadonlyArray<infer I>
+    ? ArrayFieldApi<I>
+    : T extends object
+      ? ObjectFieldApi<T>
+      : FieldApi<Exclude<T, undefined>>;
+
 /** The result of {@link FormApi.submit}. */
 export type SubmitResult<T> = { ok: true; data: T } | { ok: false; errors: Record<string, string> };
 
+/**
+ * The result of a boundary parse: the parsed value, or every failure keyed
+ * by dotted path (`tags.0`, `meta.title`).
+ */
+export type BoundaryParseResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; errors: Record<string, string> };
+
+/**
+ * A boundary parser supplied to `createForm` via
+ * {@link CreateFormOptions.parse}: turn any external `raw` payload into
+ * form values, or a per-path error map. Wire it to pi-schema, zod, or any
+ * other parser — ordito never imports one.
+ */
+export type BoundaryParse<T> = (raw: unknown) => BoundaryParseResult<T>;
+
 /** The form's observable surface. */
 export interface FormApi<T> {
-  readonly fields: { [K in keyof T]: FieldApi<T[K]> };
+  readonly fields: { [K in keyof T]: FieldApiFor<NonNullable<T[K]>> };
   readonly values: Computed<Partial<T>>;
   readonly valid: Computed<boolean>;
   readonly dirty: Computed<boolean>;
@@ -48,10 +176,18 @@ export interface FormApi<T> {
   readonly busy: Computed<boolean>;
   /** Touch-all + sync validate every field + await async validators; true when no errors. */
   validateAll(): Promise<boolean>;
-  /** `validateAll`, then fetch `url`; non-2xx JSON `{ errors }` bodies are applied. */
+  /**
+   * Parse a raw external payload through the boundary hook (or the
+   * internal schema when none was given). On success the values flow into
+   * the field tree; on failure the per-path errors land in the client
+   * channels. Returns whether the payload parsed.
+   */
+  setValues(raw: unknown): boolean;
+  /** `validateAll` (+ boundary pre-check when a `parse` hook was given), then fetch `url`. */
   submit(): Promise<SubmitResult<T>>;
   /** Values back to initial; clears touched, dirty and every error channel. */
   reset(): void;
+  /** Apply server field errors keyed by dotted path (`{ "tags.0": "too short" }`). */
   applyServerErrors(errors: Record<string, string>): void;
   touchAll(): void;
   /** Dispose the kernel scope: stops every effect and invalidates in-flight async results. */
@@ -66,295 +202,464 @@ export interface CreateFormOptions<T> {
   encode?: (values: T) => unknown;
   /** Injectable fetch (for tests); defaults to `globalThis.fetch`. */
   fetchImpl?: typeof fetch;
+  /**
+   * Boundary parser (pi-schema, zod, anything): gates
+   * {@link FormApi.setValues} and runs as a submit pre-check. Its per-path
+   * errors feed the client channel. Without it, both use the internal
+   * schema.
+   */
+  parse?: BoundaryParse<T>;
 }
 
 /** An async field validator: resolves to an error message, or `undefined` when valid. */
 export type FieldAsyncValidator<V> = (value: V | undefined) => Promise<string | undefined>;
 
-/** A field's internals: the public API plus channels and hooks it does not expose. */
-interface FieldImpl extends FieldApi<unknown> {
-  key: string;
-  initial: unknown;
-  clientError: Signal<string | undefined>;
-  asyncError: Signal<string | undefined>;
-  serverError: Signal<string | undefined>;
-  /** Kick the async validator for the current value; stale runs resolve to `undefined`. */
-  kickAsync(): Promise<string | undefined>;
-  /** Run the field's own sync checks now; set and return the client error. */
-  syncValidate(): string | undefined;
-  readonly hasAsyncValidator: boolean;
-  /** Re-snapshot the version after a reset. */
-  resnapshot(): void;
+/** Which of a node's three independent error channels to write. */
+type ChannelKind = "client" | "async" | "server";
+
+/**
+ * One node of the form's field tree: a scalar leaf (channels + value), an
+ * object group (children by key), or an array group (dynamic items).
+ * Paths are segment arrays internally and join into dotted paths (`tags.0.title`)
+ * at the API boundary; array items are renumbered on `removeAt`.
+ */
+interface FormNode {
+  /** Mutable so array items can be renumbered when items are removed. */
+  readonly path: string[];
+  /** Whether this node owns ranked client/async/server channels. */
+  readonly hasOwnChannel: boolean;
+  readonly error: Computed<string | undefined>;
+  readonly touched: Signal<boolean>;
+  readonly dirty: Computed<boolean>;
+  /** Read the current value with tracking (drives `values` and `collect`). */
+  readValue(): unknown;
+  /** Write this node's own channel (only arrays and scalars own channels). */
+  setError(kind: ChannelKind, message: string | undefined): void;
+  /** True once this node's own client channel is populated. */
+  hasClientError(): boolean;
+  touch(): void;
+  /** Back to initial state: values, touched, channels, version snapshots. */
+  reset(): void;
+  /** Kick every async validator in this subtree; stale runs resolve to nothing. */
+  kickAsync(): Promise<void>;
+  validate(): Promise<string | undefined>;
+  /** True while any async validator in this subtree is in flight (tracked read). */
+  anyValidating(): boolean;
+  /** Stop this subtree's value-change watchers (array items on remove/reset/dispose). */
+  disposeWatchers(): void;
+}
+
+/** Shared services handed to every node: re-validation, value application, lifecycles. */
+interface FormCtx {
+  /** Snapshot of current values (untracked), for parse/encode. */
+  collect(): Record<string, unknown>;
+  /** Parse a full value snapshot against the root schema (paths are absolute). */
+  parseAll(value: unknown): { ok: true; value: unknown } | { ok: false; issues: Array<{ path: string[]; message: string }> };
+  /**
+   * Re-assign the client channels under `node` from a fresh full parse.
+   * With `includePresence` false (structural edits), issues that only say a
+   * slot is still EMPTY are skipped — presence is `validateAll`'s job, like
+   * the flat-field rule that a cleared field carries no error.
+   */
+  revalidateSubtree(node: FormNode, includePresence?: boolean): void;
+  /** Write `value` into the subtree under `node` (used by `setValues` and item seeding). */
+  applyValue(node: FormNode, value: unknown): void;
+  isDisposed(): boolean;
+  /** The async validator declared for a top-level field name, if any. */
+  asyncValidatorFor(topKey: string): ((value: unknown) => Promise<string | undefined>) | undefined;
+  /** Track a watcher effect so `dispose()` and `removeAt()` can stop it. */
+  registerWatcher(eff: Effect): void;
+  unregisterWatcher(eff: Effect): void;
+}
+
+function samePath(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((seg, i) => seg === b[i]);
+}
+
+/** Build a `touched` flag that also touches every node returned by `nodes()`. */
+function propagatingTouched(nodes: () => readonly FormNode[]): Signal<boolean> {
+  const inner = signal(false);
+  const node = (() => inner()) as Signal<boolean>;
+  node.peek = () => inner.peek();
+  node.set = (next: boolean): void => {
+    if (Object.is(next, inner.peek())) return;
+    inner.set(next);
+    if (next) for (const n of nodes()) n.touch();
+  };
+  node.update = (fn: (previous: boolean) => boolean): void => node.set(fn(inner.peek()));
+  Object.defineProperty(node, "version", { get: () => inner.version, enumerable: true });
+  node.subscribe = (listener: () => void): (() => void) => inner.subscribe(listener);
+  return node;
 }
 
 /**
- * `createForm(schema, opts)` — a schema-native form over the kernel graph.
- *
- * Sync validation runs on every settled value change after init (one
- * kernel effect per field, which also clears that field's stale server
- * error); `refine` cross-field rules run in {@link FormApi.validateAll} and
- * are attributed to their field. Presence of required values is checked by
- * `validateAll`'s full parse; the per-change effect skips `undefined`. `dirty` compares the value node's version against a
- * snapshot taken at init and reset, so a changed-then-reverted value stays
- * dirty. All reactive nodes live in a kernel scope; `dispose()` is
- * idempotent and stops every effect.
+ * A scalar leaf: value signal, three channels, version-stamped dirty,
+ * optional async validator, and one value-change watcher effect.
  */
-export function createForm<T extends Record<string, unknown>>(
-  schema: ObjectSchema<T>,
-  opts: CreateFormOptions<T> & {
-    asyncValidators?: { [K in keyof T]?: FieldAsyncValidator<NonNullable<T[K]>> };
-  },
-): FormApi<T> {
-  const {
-    url,
-    method = "POST",
-    encode = (values: T) => values,
-    fetchImpl = globalThis.fetch,
-  } = opts;
-  type RawValidator = (value: unknown) => Promise<string | undefined>;
-  const asyncValidators = (opts.asyncValidators ?? {}) as Record<string, RawValidator | undefined>;
+class ScalarNode implements FormNode {
+  readonly path: string[];
+  readonly schema: Schema<unknown>;
+  readonly value: Signal<unknown>;
+  readonly clientError = signal<string | undefined>(undefined);
+  readonly asyncError = signal<string | undefined>(undefined);
+  readonly serverError = signal<string | undefined>(undefined);
+  readonly touched = signal(false);
+  readonly hasOwnChannel = true;
+  readonly error = computed(
+    () => this.clientError() ?? this.asyncError() ?? this.serverError(),
+  );
+  // Read `value` to register the dependency, then compare versions.
+  readonly dirty = computed(() => {
+    this.value();
+    return this.value.version !== this.snapshot();
+  });
+  readonly validating = computed(() => this.inflight() > 0);
+  private readonly inflight = signal(0);
+  private readonly snapshot = signal(0);
+  private readonly validator: ((value: unknown) => Promise<string | undefined>) | undefined;
+  private readonly ctx: FormCtx;
+  private generation = 0;
+  private watcher: Effect | undefined;
 
-  const scope = effectScope();
-  let disposed = false;
-
-  const keys = Object.keys(schema.shape) as Array<keyof T & string>;
-  const fields: FieldImpl[] = [];
-  const fieldByKey = new Map<string, FieldImpl>();
-  const busy = signal(false);
-  const fieldApis = {} as { [K in keyof T]: FieldApi<T[K]> };
-
-  /** Snapshot of current values (untracked), for parse/encode. */
-  function collect(): T {
-    return untrack(() => {
-      const out: Record<string, unknown> = {};
-      for (const field of fields) out[field.key] = field.value.peek();
-      return out as T;
-    });
-  }
-
-  /** Errors from the ranked channel of every field, keyed by field name. */
-  function collectErrors(): Record<string, string> {
-    const out: Record<string, string> = {};
-    for (const field of fields) {
-      const message = field.error();
-      if (message !== undefined) out[field.key] = message;
-    }
-    return out;
-  }
-
-  async function validateAll(): Promise<boolean> {
-    touchAll();
-    // Sync validation: parse everything once so refine rules attribute to
-    // their field; the first issue per field wins its client channel.
-    const parsed = schema.parse(collect());
-    for (const field of fields) field.clientError.set(undefined);
-    if (!parsed.ok) {
-      for (const issue of parsed.issues) {
-        const field = fieldByKey.get(issue.path[0] ?? "");
-        if (field !== undefined && field.clientError.peek() === undefined) {
-          field.clientError.set(issue.message);
-        }
+  constructor(ctx: FormCtx, path: string[], schema: Schema<unknown>) {
+    this.ctx = ctx;
+    this.path = path;
+    this.schema = schema;
+    this.validator = ctx.asyncValidatorFor(path[0] ?? "");
+    this.value = signal(undefined);
+    this.snapshot.set(this.value.version);
+    // One kernel effect per scalar leaf: on every settled value change after
+    // init, clear the stale server error, re-run sync validation, and kick
+    // the async validator.
+    let firstRun = true;
+    this.watcher = effect(() => {
+      this.value(); // track
+      if (firstRun) {
+        firstRun = false;
+        return;
       }
-    }
-    // Async validators: kick one per validated field and await all of them.
-    const jobs: Promise<string | undefined>[] = [];
-    for (const field of fields) {
-      if (field.hasAsyncValidator) jobs.push(field.kickAsync());
-    }
-    await Promise.all(jobs);
-    return !fields.some((field) => field.error() !== undefined);
-  }
-
-  async function submit(): Promise<SubmitResult<T>> {
-    if (disposed) return { ok: false, errors: {} };
-    busy.set(true);
-    try {
-      if (!(await validateAll())) {
-        return { ok: false, errors: collectErrors() };
-      }
-      const data = collect();
-      const response = await fetchImpl(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(encode(data)),
+      if (ctx.isDisposed()) return;
+      untrack(() => {
+        this.serverError.set(undefined);
+        this.clientError.set(this.syncValidateSelf());
+        void this.kickOwnAsync();
       });
-      if (!response.ok) {
-        const errors = await errorBody(response);
-        applyServerErrors(errors);
-        return { ok: false, errors };
-      }
-      const parsed = schema.parse(data);
-      if (!parsed.ok) {
-        // Defensive: validateAll just passed, so this cannot normally happen.
-        const errors: Record<string, string> = {};
-        for (const issue of parsed.issues) {
-          const key = issue.path[0] ?? "";
-          if (errors[key] === undefined) errors[key] = issue.message;
-        }
-        return { ok: false, errors };
-      }
-      return { ok: true, data: parsed.value };
-    } finally {
-      busy.set(false);
-    }
-  }
-
-  function applyServerErrors(errors: Record<string, string>): void {
-    for (const field of fields) field.setServerError(errors[field.key]);
-  }
-
-  function touchAll(): void {
-    for (const field of fields) field.touched.set(true);
-  }
-
-  function reset(): void {
-    batch(() => {
-      for (const field of fields) {
-        field.value.set(field.initial);
-        field.touched.set(false);
-        field.clientError.set(undefined);
-        field.asyncError.set(undefined);
-        field.serverError.set(undefined);
-        field.resnapshot();
-      }
     });
+    ctx.registerWatcher(this.watcher);
   }
 
-  function dispose(): void {
-    if (disposed) return;
-    disposed = true;
-    scope.dispose();
+  readValue(): unknown {
+    return this.value();
   }
 
-  function createField(key: keyof T & string): FieldImpl {
-    const value = signal<unknown>(undefined);
-    const clientError = signal<string | undefined>(undefined);
-    const asyncError = signal<string | undefined>(undefined);
-    const serverError = signal<string | undefined>(undefined);
-    const touched = signal(false);
-    const inflight = signal(0);
-    const validator = asyncValidators[key];
-    const snapshot = signal(value.version);
-    let generation = 0;
+  setError(kind: ChannelKind, message: string | undefined): void {
+    if (kind === "client") this.clientError.set(message);
+    else if (kind === "async") this.asyncError.set(message);
+    else this.serverError.set(message);
+  }
 
-    const impl: FieldImpl = {
-      key,
-      initial: undefined,
-      value,
-      touched,
-      error: computed(() => clientError() ?? asyncError() ?? serverError()),
-      // Read `value` to register the dependency, then compare versions.
-      dirty: computed(() => {
-        value();
-        return value.version !== snapshot();
-      }),
-      validating: computed(() => inflight() > 0),
-      clientError,
-      asyncError,
-      serverError,
-      setServerError: (message) => serverError.set(message),
-      setAsyncError: (message) => asyncError.set(message),
-      validate: async () => impl.syncValidate(),
-      hasAsyncValidator: validator !== undefined,
-      kickAsync() {
-        if (validator === undefined) return Promise.resolve(undefined);
-        const run = ++generation;
-        inflight.set(inflight.peek() + 1);
-        return (async () => {
-          try {
-            const message = await validator(value.peek());
-            if (disposed || run !== generation) return undefined;
-            asyncError.set(message);
-            return message;
-          } catch {
-            // A throwing validator is treated as no async error.
-            if (disposed || run !== generation) return undefined;
-            asyncError.set(undefined);
-            return undefined;
-          } finally {
-            inflight.set(Math.max(0, inflight.peek() - 1));
-          }
-        })();
-      },
-      syncValidate() {
-        if (value.peek() === undefined) {
-          // Presence is validateAll's job; a cleared field carries no error.
-          clientError.set(undefined);
-          return undefined;
-        }
-        // Full parse so refine rules attributed to THIS field survive the
-        // per-change re-validation instead of being clobbered by it.
-        const parsed = schema.parse(collect());
-        if (parsed.ok) {
-          clientError.set(undefined);
-          return undefined;
-        }
-        let message: string | undefined;
-        for (const issue of parsed.issues) {
-          if (issue.path[0] === key) {
-            message = issue.message;
-            break;
-          }
-        }
-        clientError.set(message);
+  hasClientError(): boolean {
+    return this.clientError.peek() !== undefined;
+  }
+
+  /** Re-check this leaf against a full parse; issues at other paths are ignored. */
+  syncValidateSelf(): string | undefined {
+    if (this.value.peek() === undefined) {
+      // Presence is validateAll's job; a cleared field carries no error.
+      this.clientError.set(undefined);
+      return undefined;
+    }
+    const parsed = this.ctx.parseAll(this.ctx.collect());
+    if (parsed.ok) {
+      this.clientError.set(undefined);
+      return undefined;
+    }
+    let message: string | undefined;
+    for (const issue of parsed.issues) {
+      if (samePath(issue.path, this.path)) {
+        message = issue.message;
+        break;
+      }
+    }
+    this.clientError.set(message);
+    return message;
+  }
+
+  touch(): void {
+    this.touched.set(true);
+  }
+
+  reset(): void {
+    this.value.set(undefined);
+    this.touched.set(false);
+    this.clientError.set(undefined);
+    this.asyncError.set(undefined);
+    this.serverError.set(undefined);
+    this.snapshot.set(this.value.version);
+  }
+
+  /** Re-take the version snapshot without touching values or channels. */
+  resnapshot(): void {
+    this.snapshot.set(this.value.version);
+  }
+
+  /** Run the leaf's sync check now; resolves to the client error (if any). */
+  validate(): Promise<string | undefined> {
+    return Promise.resolve(this.syncValidateSelf());
+  }
+
+  kickAsync(): Promise<void> {
+    return this.kickOwnAsync().then(() => undefined);
+  }
+
+  private kickOwnAsync(): Promise<string | undefined> {
+    const validator = this.validator;
+    if (validator === undefined) return Promise.resolve(undefined);
+    const run = ++this.generation;
+    this.inflight.set(this.inflight.peek() + 1);
+    return (async () => {
+      try {
+        const message = await validator(this.value.peek());
+        if (this.ctx.isDisposed() || run !== this.generation) return undefined;
+        this.asyncError.set(message);
         return message;
-      },
-      resnapshot() {
-        snapshot.set(value.version);
-      },
-    };
-    return impl;
+      } catch {
+        // A throwing validator is treated as no async error.
+        if (this.ctx.isDisposed() || run !== this.generation) return undefined;
+        this.asyncError.set(undefined);
+        return undefined;
+      } finally {
+        this.inflight.set(Math.max(0, this.inflight.peek() - 1));
+      }
+    })();
   }
 
-  scope.run(() => {
-    for (const key of keys) {
-      const field = createField(key);
-      fields.push(field);
-      fieldByKey.set(key, field);
-      (fieldApis as Record<string, FieldApi<unknown>>)[key] = field;
+  anyValidating(): boolean {
+    return this.inflight() > 0;
+  }
 
-      // One kernel effect per field: on every settled value change after
-      // init, run sync validation, clear a stale server error, and kick the
-      // async validator.
-      let firstRun = true;
-      effect(() => {
-        field.value(); // track
-        if (firstRun) {
-          firstRun = false;
-          return;
-        }
-        untrack(() => {
-          field.serverError.set(undefined);
-          field.clientError.set(field.syncValidate());
-          void field.kickAsync();
-        });
-      });
+  disposeWatchers(): void {
+    if (this.watcher !== undefined) {
+      this.watcher.dispose();
+      this.ctx.unregisterWatcher(this.watcher);
+      this.watcher = undefined;
     }
-  });
+  }
+}
 
-  const values = computed<Partial<T>>(() => {
+/** A nested object group: children by key; no channels of its own. */
+class ObjectNode implements FormNode {
+  readonly path: string[];
+  readonly children: Map<string, FormNode>;
+  readonly hasOwnChannel = false;
+  readonly touched: Signal<boolean>;
+  readonly error = computed<string | undefined>(() => {
+    for (const child of this.children.values()) {
+      const message = child.error();
+      if (message !== undefined) return message;
+    }
+    return undefined;
+  });
+  readonly dirty = computed(() => {
+    for (const child of this.children.values()) {
+      if (child.dirty()) return true;
+    }
+    return false;
+  });
+  private readonly ctx: FormCtx;
+
+  constructor(ctx: FormCtx, path: string[], shape: { [key: string]: Schema<unknown> }) {
+    this.ctx = ctx;
+    this.path = path;
+    this.children = new Map();
+    for (const key of Object.keys(shape)) {
+      this.children.set(key, buildNode(ctx, [...path, key], shape[key] as Schema<unknown>));
+    }
+    this.touched = propagatingTouched(() => [...this.children.values()]);
+  }
+
+  readValue(): unknown {
     const out: Record<string, unknown> = {};
-    for (const field of fields) {
-      const current = field.value(); // tracked
-      if (current !== undefined) out[field.key] = current;
+    for (const [key, child] of this.children) {
+      const value = child.readValue();
+      if (value !== undefined) out[key] = value;
     }
-    return out as Partial<T>;
-  });
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
 
-  return {
-    fields: fieldApis,
-    values,
-    valid: computed(() => !fields.some((field) => field.error() !== undefined)),
-    dirty: computed(() => fields.some((field) => field.dirty())),
-    touched: computed(() => fields.some((field) => field.touched())),
-    busy,
-    validateAll,
-    submit,
-    reset,
-    applyServerErrors,
-    touchAll,
-    dispose,
-  };
+  setError(): void {
+    // Object groups never own a channel; issues route to their leaf nodes.
+  }
+
+  hasClientError(): boolean {
+    return false;
+  }
+
+  touch(): void {
+    for (const child of this.children.values()) child.touch();
+  }
+
+  reset(): void {
+    for (const child of this.children.values()) child.reset();
+  }
+
+  kickAsync(): Promise<void> {
+    return Promise.all([...this.children.values()].map((child) => child.kickAsync())).then(
+      () => undefined,
+    );
+  }
+
+  validate(): Promise<string | undefined> {
+    this.ctx.revalidateSubtree(this);
+    return Promise.resolve(this.error.peek());
+  }
+
+  anyValidating(): boolean {
+    for (const child of this.children.values()) {
+      if (child.anyValidating()) return true;
+    }
+    return false;
+  }
+
+  disposeWatchers(): void {
+    for (const child of this.children.values()) child.disposeWatchers();
+  }
+}
+
+/**
+ * An array group: a container signal of item nodes. The container's
+ * version is the structural stamp — `addItem`/`removeAt` swap in a fresh
+ * array, so `dirty` survives structural edits; per-item value versions
+ * carry dirtiness across index shifts.
+ */
+class ArrayNode implements FormNode {
+  readonly path: string[];
+  readonly hasOwnChannel = true;
+  readonly clientError = signal<string | undefined>(undefined);
+  readonly asyncError = signal<string | undefined>(undefined);
+  readonly serverError = signal<string | undefined>(undefined);
+  readonly touched: Signal<boolean>;
+  readonly items = computed(() => this.container());
+  readonly error = computed<string | undefined>(() => {
+    const own = this.clientError() ?? this.asyncError() ?? this.serverError();
+    if (own !== undefined) return own;
+    for (const item of this.items()) {
+      const message = item.error();
+      if (message !== undefined) return message;
+    }
+    return undefined;
+  });
+  readonly dirty = computed(() => {
+    const items = this.items(); // track the container
+    return this.container.version !== this.snapshot() || items.some((item) => item.dirty());
+  });
+  readonly validating = computed(() => this.items().some((item) => item.anyValidating()));
+  private readonly container = signal<readonly FormNode[]>([]);
+  private readonly snapshot = signal(0);
+  private readonly ctx: FormCtx;
+  private readonly itemSchema: Schema<unknown>;
+
+  constructor(ctx: FormCtx, path: string[], itemSchema: Schema<unknown>) {
+    this.ctx = ctx;
+    this.path = path;
+    this.itemSchema = itemSchema;
+    this.touched = propagatingTouched(() => [this, ...this.container.peek()]);
+    this.snapshot.set(this.container.version);
+  }
+
+  readValue(): unknown {
+    const items = this.items();
+    if (items.length === 0) return undefined;
+    return items.map((item) => item.readValue());
+  }
+
+  setError(kind: ChannelKind, message: string | undefined): void {
+    if (kind === "client") this.clientError.set(message);
+    else if (kind === "async") this.asyncError.set(message);
+    else this.serverError.set(message);
+  }
+
+  hasClientError(): boolean {
+    return this.clientError.peek() !== undefined;
+  }
+
+  /** Append an item; a seeded value becomes the item's clean initial state. */
+  addItem(value?: unknown): FormNode {
+    const items = this.container.peek();
+    const item = buildNode(this.ctx, [...this.path, String(items.length)], this.itemSchema);
+    if (value !== undefined) {
+      this.ctx.applyValue(item, value);
+      resnapshotSubtree(item); // the seed is the item's initial state
+    }
+    this.container.set([...items, item]);
+    this.ctx.revalidateSubtree(this, false);
+    return item;
+  }
+
+  /** Remove the item at `index`; renumber paths and drop stale positional server errors. */
+  removeAt(index: number): void {
+    const items = this.container.peek();
+    if (!Number.isInteger(index) || index < 0 || index >= items.length) return;
+    items[index]?.disposeWatchers();
+    const next = items.filter((_, i) => i !== index) as FormNode[];
+    for (let i = 0; i < next.length; i += 1) {
+      const item = next[i];
+      if (item) item.path[item.path.length - 1] = String(i); // renumber the index segment
+    }
+    for (const item of next) item.setError("server", undefined); // positional server errors are stale
+    this.container.set(next);
+    this.ctx.revalidateSubtree(this, false); // index-keyed client errors follow the new order
+  }
+
+  touch(): void {
+    this.touched.set(true);
+  }
+
+  reset(): void {
+    for (const item of this.container.peek()) item.disposeWatchers();
+    this.container.set([]);
+    this.snapshot.set(this.container.version);
+    this.clientError.set(undefined);
+    this.asyncError.set(undefined);
+    this.serverError.set(undefined);
+    this.touched.set(false);
+  }
+
+  kickAsync(): Promise<void> {
+    return Promise.all(this.items().map((item) => item.kickAsync())).then(() => undefined);
+  }
+
+  validate(): Promise<string | undefined> {
+    this.ctx.revalidateSubtree(this);
+    return Promise.resolve(this.error.peek());
+  }
+
+  anyValidating(): boolean {
+    return this.items().some((item) => item.anyValidating());
+  }
+
+  disposeWatchers(): void {
+    for (const item of this.container.peek()) item.disposeWatchers();
+  }
+}
+
+/** Re-take every scalar version snapshot under `node` (after seeding a new item). */
+function resnapshotSubtree(node: FormNode): void {
+  if (node instanceof ScalarNode) node.resnapshot();
+  else if (node instanceof ObjectNode) for (const child of node.children.values()) resnapshotSubtree(child);
+  else if (node instanceof ArrayNode) for (const item of node.items.peek()) resnapshotSubtree(item);
+}
+
+/** Build the node for one schema member: array group, object group, or scalar leaf. */
+function buildNode(ctx: FormCtx, path: string[], schema: Schema<unknown>): FormNode {
+  if (isArraySchema(schema)) {
+    // Items are built from the array's item schema, not the array schema.
+    return new ArrayNode(ctx, path, (schema as ArraySchema<unknown>)[ITEM_SCHEMA]);
+  }
+  if (typeof (schema as ObjectSchema<unknown>).shape === "object") {
+    return new ObjectNode(ctx, path, (schema as ObjectSchema<unknown>).shape);
+  }
+  return new ScalarNode(ctx, path, schema);
 }
 
 /** Extract `{ errors }` from a non-2xx response body; `{}` when absent or not JSON. */
@@ -377,4 +682,372 @@ async function errorBody(response: Response): Promise<Record<string, string>> {
     // Non-JSON body: fall through with no errors.
   }
   return {};
+}
+
+/** Map internal issues to the first message per dotted path. */
+function issuesByPath(issues: readonly { path: string[]; message: string }[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const issue of issues) {
+    const key = issue.path.join(".");
+    if (out[key] === undefined) out[key] = issue.message;
+  }
+  return out;
+}
+
+/**
+ * `createForm(schema, opts)` — a schema-native form over the kernel graph.
+ *
+ * Flat scalar fields behave exactly as before: sync validation runs on
+ * every settled value change after init (one kernel effect per leaf,
+ * which also clears that field's stale server error); `refine` cross-field
+ * rules run in {@link FormApi.validateAll} and are attributed to their
+ * field. Presence of required values is checked by `validateAll`'s full
+ * parse; the per-change effect skips `undefined`.
+ *
+ * Array and nested-object shape members become {@link ArrayFieldApi} and
+ * {@link ObjectFieldApi}: errors surface per dotted path, `applyServerErrors`
+ * accepts path keys (`{ "tags.0": "too short" }`), and dirty state is
+ * version-stamped across structural edits. When `opts.parse` is given, it
+ * gates {@link FormApi.setValues} and runs as a submit pre-check — the
+ * hook's per-path errors feed the client channels.
+ *
+ * ```ts
+ * const form = createForm(
+ *   object({ title: string().min(1), tags: array(string().min(2)) }),
+ *   { url: "/todos" },
+ * );
+ * form.fields.tags.addItem("urgent"); // dirty immediately
+ * form.applyServerErrors({ "tags.0": "reserved word" });
+ * ```
+ */
+export function createForm<T extends Record<string, unknown>>(
+  schema: ObjectSchema<T>,
+  opts: CreateFormOptions<T> & {
+    asyncValidators?: { [K in keyof T]?: FieldAsyncValidator<NonNullable<T[K]>> };
+  },
+): FormApi<T> {
+  const {
+    url,
+    method = "POST",
+    encode = (values: T) => values,
+    fetchImpl = globalThis.fetch,
+    parse: parseHook,
+  } = opts;
+  const asyncValidators = (opts.asyncValidators ?? {}) as Record<string, ((value: unknown) => Promise<string | undefined>) | undefined>;
+
+  const scope = effectScope();
+  const busy = signal(false);
+  let disposed = false;
+  const watchers = new Set<Effect>();
+
+  const ctx: FormCtx = {
+    collect: () => collect() as Record<string, unknown>,
+    parseAll: (value: unknown) => schema.parse(value),
+    revalidateSubtree,
+    applyValue,
+    isDisposed: () => disposed,
+    asyncValidatorFor: (topKey: string) => asyncValidators[topKey],
+    registerWatcher: (eff: Effect) => void watchers.add(eff),
+    unregisterWatcher: (eff: Effect) => void watchers.delete(eff),
+  };
+
+  // The implicit root: an object group over the top-level shape. Built inside
+  // the kernel scope so every effect created during construction belongs to it.
+  let root!: ObjectNode;
+  const rootFields = {} as { [K in keyof T]: FieldApiFor<NonNullable<T[K]>> };
+  scope.run(() => {
+    root = new ObjectNode(ctx, [], schema.shape as { [key: string]: Schema<unknown> });
+    for (const key of Object.keys(schema.shape) as Array<keyof T & string>) {
+      const node = root.children.get(key);
+      if (node !== undefined) {
+        (rootFields as Record<string, unknown>)[key] = publicApi(node);
+      }
+    }
+  });
+
+  /** Snapshot of current values (untracked), for parse/encode. */
+  function collect(): T {
+    return untrack(() => (root.readValue() ?? {}) as T);
+  }
+
+  /** Walk a dotted path down the tree; undefined when it does not resolve. */
+  function resolvePath(path: readonly string[]): FormNode | undefined {
+    let current: FormNode | undefined = root;
+    for (const segment of path) {
+      if (current === undefined) return undefined;
+      if (current instanceof ArrayNode) {
+        const index = Number(segment);
+        if (!Number.isInteger(index) || index < 0) return undefined;
+        current = current.items.peek()[index];
+      } else if (current instanceof ObjectNode) {
+        current = current.children.get(segment);
+      } else {
+        return undefined; // nothing lives below a scalar leaf
+      }
+    }
+    return current;
+  }
+
+  /** Visit every node in the tree (parents before children). */
+  function walk(node: FormNode, visit: (node: FormNode) => void): void {
+    visit(node);
+    if (node instanceof ObjectNode) {
+      for (const child of node.children.values()) walk(child, visit);
+    } else if (node instanceof ArrayNode) {
+      for (const item of node.items.peek()) walk(item, visit);
+    }
+  }
+
+  /** Errors from the ranked channel of every channel-owning node, keyed by dotted path. */
+  function collectErrors(): Record<string, string> {
+    const out: Record<string, string> = {};
+    walk(root, (node) => {
+      if (!node.hasOwnChannel) return;
+      const message = node.error.peek();
+      if (message !== undefined) out[node.path.join(".")] = message;
+    });
+    return out;
+  }
+
+  /**
+   * Re-assign the client channels under `node`: clear them all, then let
+   * the first issue per path (of one fresh full parse) win its channel.
+   * Without presence, "this slot is empty" issues are skipped.
+   */
+  function revalidateSubtree(node: FormNode, includePresence = true): void {
+    const parsed = schema.parse(collect());
+    walk(node, (target) => {
+      if (target.hasOwnChannel) target.setError("client", undefined);
+    });
+    if (parsed.ok) return;
+    for (const issue of parsed.issues) {
+      const target = resolvePath(issue.path);
+      if (target === undefined || !target.hasOwnChannel || target.hasClientError()) continue;
+      if (!includePresence && isEmptySlot(target)) continue;
+      target.setError("client", issue.message);
+    }
+  }
+
+  /** True for a scalar leaf with no value or an array with no items. */
+  function isEmptySlot(node: FormNode): boolean {
+    if (node instanceof ScalarNode) return node.value.peek() === undefined;
+    if (node instanceof ArrayNode) return node.items.peek().length === 0;
+    return false;
+  }
+
+  /** Write a parsed value into the subtree under `node`, keys present in `value` only. */
+  function applyValue(node: FormNode, value: unknown): void {
+    if (node instanceof ScalarNode) {
+      node.value.set(value);
+      return;
+    }
+    if (node instanceof ArrayNode) {
+      if (!Array.isArray(value)) return;
+      while (node.items.peek().length > value.length) {
+        node.removeAt(node.items.peek().length - 1);
+      }
+      while (node.items.peek().length < value.length) {
+        node.addItem();
+      }
+      const next = node.items.peek();
+      for (let i = 0; i < value.length; i += 1) {
+        const item = next[i];
+        if (item) applyValue(item, value[i]);
+      }
+      return;
+    }
+    if (node instanceof ObjectNode) {
+      if (typeof value !== "object" || value === null) return;
+      const record = value as Record<string, unknown>;
+      for (const [key, childValue] of Object.entries(record)) {
+        const child = node.children.get(key);
+        if (child !== undefined && childValue !== undefined) applyValue(child, childValue);
+      }
+    }
+  }
+
+  /** Feed a per-path error map into the client channels. */
+  function applyClientErrors(errors: Record<string, string>): void {
+    for (const [key, message] of Object.entries(errors)) {
+      const node = resolvePath(key.split("."));
+      if (node !== undefined && node.hasOwnChannel) node.setError("client", message);
+    }
+  }
+
+  async function validateAll(): Promise<boolean> {
+    touchAll();
+    // Sync validation: parse everything once so refine rules attribute to
+    // their path; the first issue per path wins its client channel.
+    revalidateSubtree(root);
+    // Async validators: kick one per scalar leaf and await all of them.
+    await root.kickAsync();
+    return !anyErrors();
+  }
+
+  function anyErrors(): boolean {
+    let found = false;
+    walk(root, (node) => {
+      // Tracked read: `valid` is a computed and must invalidate on changes.
+      if (!found && node.hasOwnChannel && node.error() !== undefined) found = true;
+    });
+    return found;
+  }
+
+  async function submit(): Promise<SubmitResult<T>> {
+    if (disposed) return { ok: false, errors: {} };
+    busy.set(true);
+    try {
+      if (!(await validateAll())) {
+        return { ok: false, errors: collectErrors() };
+      }
+      // Boundary pre-check: when a parse hook was supplied, the values must
+      // also satisfy the external parser before the request goes out.
+      if (parseHook !== undefined) {
+        const check = parseHook(collect());
+        if (!check.ok) {
+          applyClientErrors(check.errors);
+          return { ok: false, errors: check.errors };
+        }
+      }
+      const data = collect();
+      const response = await fetchImpl(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(encode(data)),
+      });
+      if (!response.ok) {
+        const errors = await errorBody(response);
+        applyServerErrors(errors);
+        return { ok: false, errors };
+      }
+      const parsed = schema.parse(data);
+      if (!parsed.ok) {
+        // Defensive: validateAll just passed, so this cannot normally happen.
+        return { ok: false, errors: issuesByPath(parsed.issues) };
+      }
+      return { ok: true, data: parsed.value };
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  function setValues(raw: unknown): boolean {
+    if (disposed) return false;
+    if (parseHook !== undefined) {
+      // Boundary hook: an external parser decides whether the payload flows.
+      const result = parseHook(raw);
+      if (result.ok) {
+        applyValue(root, result.value);
+        return true;
+      }
+      applyClientErrors(result.errors);
+      return false;
+    }
+    // No hook: the internal schema gates the payload.
+    const result = schema.parse(raw);
+    if (result.ok) {
+      applyValue(root, result.value);
+      return true;
+    }
+    applyClientErrors(issuesByPath(result.issues));
+    return false;
+  }
+
+  function applyServerErrors(errors: Record<string, string>): void {
+    // Clear every server channel first: unmentioned paths resolve to none.
+    walk(root, (node) => {
+      if (node.hasOwnChannel) node.setError("server", undefined);
+    });
+    for (const [key, message] of Object.entries(errors)) {
+      const node = resolvePath(key.split("."));
+      if (node !== undefined && node.hasOwnChannel) node.setError("server", message);
+    }
+  }
+
+  function touchAll(): void {
+    root.touch();
+  }
+
+  function reset(): void {
+    batch(() => {
+      root.reset();
+    });
+  }
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    for (const eff of [...watchers]) eff.dispose();
+    watchers.clear();
+    scope.dispose();
+  }
+
+  /** Public handle for one node; the concrete API shape is per node class. */
+  function publicApi(node: FormNode): object {
+    if (node instanceof ArrayNode) {
+      return {
+        items: computed(() => node.items().map((item) => publicApi(item))),
+        error: node.error,
+        touched: node.touched,
+        dirty: node.dirty,
+        validating: node.validating,
+        addItem: (value?: unknown) => publicApi(node.addItem(value)),
+        removeAt: (index: number) => node.removeAt(index),
+        setServerError: (message: string | undefined) => node.setError("server", message),
+        setAsyncError: (message: string | undefined) => node.setError("async", message),
+        validate: () => node.validate(),
+      };
+    }
+    if (node instanceof ObjectNode) {
+      const fields: Record<string, object> = {};
+      for (const [key, child] of node.children) fields[key] = publicApi(child);
+      return {
+        fields,
+        error: node.error,
+        touched: node.touched,
+        dirty: node.dirty,
+        validating: computed(() => node.anyValidating()),
+        validate: () => node.validate(),
+      };
+    }
+    const scalar = node as ScalarNode;
+    return {
+      value: scalar.value,
+      error: scalar.error,
+      touched: scalar.touched,
+      dirty: scalar.dirty,
+      validating: scalar.validating,
+      setServerError: (message: string | undefined) => scalar.setError("server", message),
+      setAsyncError: (message: string | undefined) => scalar.setError("async", message),
+      validate: () => scalar.validate(),
+    };
+  }
+
+  const values = computed<Partial<T>>(() => (root.readValue() ?? {}) as Partial<T>);
+
+  return {
+    fields: rootFields,
+    values,
+    valid: computed(() => !anyErrors()),
+    dirty: computed(() => {
+      for (const child of root.children.values()) {
+        if (child.dirty()) return true;
+      }
+      return false;
+    }),
+    touched: computed(() => {
+      for (const child of root.children.values()) {
+        if (child.touched()) return true;
+      }
+      return false;
+    }),
+    busy,
+    validateAll,
+    setValues,
+    submit,
+    reset,
+    applyServerErrors,
+    touchAll,
+    dispose,
+  };
 }

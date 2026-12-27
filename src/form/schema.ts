@@ -47,6 +47,39 @@ export interface ObjectSchema<T> extends Schema<T> {
   refine(name: keyof T & string, fn: (values: T) => string | undefined): ObjectSchema<T>;
 }
 
+/** Brand that marks an array schema at runtime; internal to ordito. */
+export const ARRAY_BRAND = Symbol.for("ordito.array") as unknown as "ordito.array";
+
+/** Carries an array schema's item schema; internal to ordito. */
+export const ITEM_SCHEMA = Symbol.for("ordito.item") as unknown as "ordito.item";
+
+/**
+ * An array schema: validates every item against the item schema, with
+ * issues reported at `"0"`, `"1"`, … (relative index segments), refined
+ * immutably with {@link ArraySchema.min}/{@link ArraySchema.max}.
+ *
+ * Array schemas nest inside `object` shapes (`tags: array(string())`) and
+ * inside each other's items (`matrix: array(array(number()))`); item issues
+ * are prefixed with their parent's keys, so nested paths read like
+ * `tags.0` or `notes.2.title`.
+ */
+export interface ArraySchema<T> extends Schema<T[]> {
+  readonly [ARRAY_BRAND]: true;
+  /** The schema every item is validated against; internal to ordito. */
+  readonly [ITEM_SCHEMA]: Schema<T>;
+  /** Require at least `n` items. */
+  min(n: number): ArraySchema<T>;
+  /** Require at most `n` items. */
+  max(n: number): ArraySchema<T>;
+  /** Allow `undefined` through untouched; otherwise delegate to this schema. */
+  optional(): Schema<T[] | undefined>;
+}
+
+/** True when `schema` was built by {@link array}. */
+export function isArraySchema<T>(schema: Schema<unknown>): schema is ArraySchema<T> {
+  return typeof schema === "object" && schema !== null && ARRAY_BRAND in schema;
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Rule = (value: unknown, path: string[]) => Issue[];
@@ -199,4 +232,58 @@ function objectSchema<T>(
 /** `object(shape)` — an object schema over a fixed shape, with immutable `refine`. */
 export function object<T>(shape: { [K in keyof T]: Schema<T[K]> }): ObjectSchema<T> {
   return objectSchema(shape, []);
+}
+
+/**
+ * `array(item)` — an array-valued schema that validates every item against
+ * `item`.
+ *
+ * Issues are non-fail-fast like the rest of the builder: every bad item is
+ * reported, keyed by its index segment (`["0"]`, `["1"]`, …). Within an
+ * `object` shape these segments join into dotted paths (`tags.0`, and
+ * `notes.2.title` for `array(object({ title: string() }))`).
+ *
+ * ```ts
+ * const schema = object({
+ *   title: string().min(1),
+ *   tags: array(string().min(2)).min(1),
+ *   notes: array(object({ title: string().min(1) })),
+ * });
+ * schema.parse({ title: "hi", tags: ["ok", "x"], notes: [{ title: "a" }] });
+ * // { ok: false, issues: [{ path: ["tags", "1"], message: "Must be at least 2 characters" }] }
+ * ```
+ */
+export function array<T>(item: Schema<T>): ArraySchema<T> {
+  const build = (min: number | undefined, max: number | undefined): ArraySchema<T> => {
+    const parse = (value: unknown): Result<T[]> => {
+      const issues: Issue[] = [];
+      if (!Array.isArray(value)) {
+        return { ok: false, issues: [issue([], "Expected an array")] };
+      }
+      if (min !== undefined && value.length < min) {
+        issues.push(issue([], `Must have at least ${min} items`));
+      }
+      if (max !== undefined && value.length > max) {
+        issues.push(issue([], `Must have at most ${max} items`));
+      }
+      for (let i = 0; i < value.length; i += 1) {
+        const result = item.parse(value[i]);
+        if (!result.ok) {
+          for (const itemIssue of result.issues) {
+            issues.push({ path: [String(i), ...itemIssue.path], message: itemIssue.message });
+          }
+        }
+      }
+      return issues.length > 0 ? { ok: false, issues } : { ok: true, value: [...value] as T[] };
+    };
+
+    const api = { parse } as ArraySchema<T>;
+    Object.defineProperty(api, ARRAY_BRAND, { value: true, enumerable: false });
+    Object.defineProperty(api, ITEM_SCHEMA, { value: item, enumerable: false });
+    api.min = (n) => build(n, max);
+    api.max = (n) => build(min, n);
+    api.optional = () => optionalOf(api);
+    return api;
+  };
+  return build(undefined, undefined);
 }
