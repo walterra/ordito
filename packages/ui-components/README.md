@@ -1,0 +1,155 @@
+# @orditojs/ui-components
+
+A first-party component kit for [ordito](https://github.com/walterra/ordito): composable
+`html`-template components built on core's DOM runtime and its portal/overlay primitives,
+plus a small hand-written CSS system. **Zero runtime dependencies** beyond
+`@orditojs/core` — no styling framework, no lock-in, no runtime cost beyond the DOM.
+
+```bash
+npm install @orditojs/ui-components
+```
+
+## Stylesheet — two entry points, one source
+
+The kit ships semantic `oc-*` classes themed entirely through CSS custom properties on
+`:root`. Retheme by overriding the variables — nothing else.
+
+1. **Link the stylesheet:**
+
+   ```ts
+   import "@orditojs/ui-components/styles.css";
+   // or: <link rel="stylesheet" href=".../node_modules/@orditojs/ui-components/dist/styles.css">
+   ```
+
+2. **Inject it from JS** (for apps that prefer no link tag):
+
+   ```ts
+   import { uiStyles } from "@orditojs/ui-components";
+
+   const style = document.createElement("style");
+   style.textContent = uiStyles;
+   document.head.append(style);
+   ```
+
+`src/styles.css` is the single source of truth; `uiStyles` and `dist/styles.css` are
+generated from it at build time (`tools/copy-css.mjs`).
+
+### Theming surface
+
+Override any of these on `:root` (or any scope) to retheme:
+
+| Variable | Default | Controls |
+| --- | --- | --- |
+| `--oc-color-primary` / `--oc-color-primary-hover` / `--oc-color-primary-text` | indigo | primary buttons, active tabs, badges |
+| `--oc-color-bg` / `--oc-color-surface` | white / slate-50 | dialog + menu backgrounds, secondary buttons |
+| `--oc-color-text` / `--oc-color-text-muted` | slate-900 / slate-500 | body text, labels, hints |
+| `--oc-color-border` | slate-300 | inputs, menus, tab underline track |
+| `--oc-color-focus` | indigo-500 | focus rings |
+| `--oc-color-danger` / `--oc-color-danger-hover` | red-600 | danger buttons/badges, field errors |
+| `--oc-color-success` / `--oc-color-warning` / `--oc-color-info` | green / amber / sky | badge tones |
+| `--oc-radius` / `--oc-radius-sm` / `--oc-radius-full` | 0.5rem / 0.25rem / pill | corner radii |
+| `--oc-space-1` … `--oc-space-6` | 0.25rem … 2rem | the spacing scale |
+| `--oc-font-family` / `--oc-font-size-sm|base|lg` | system stack | typography |
+| `--oc-shadow` / `--oc-shadow-lg` | soft / strong | menus, popovers, dialogs |
+| `--oc-overlay-bg` | slate-900 @ 50% | modal backdrop |
+| `--oc-z-overlay` / `--oc-z-dropdown` | 1000 / 1010 | stacking order |
+| `--oc-transition` | 120ms ease | hover transitions |
+
+## Components
+
+Every component is a plain function returning a core `TemplateResult` — there are no
+component instances, no virtual DOM, and every binding is a fine-grained kernel effect.
+Every component takes a `class` passthrough appended after the semantic classes, and
+every interactive component is keyboard-complete.
+
+### `button({ variant?, disabled?, onclick?, type?, class?, children? })`
+
+`variant`: `"primary" | "secondary" | "ghost" | "danger"`. Renders a native `<button>`
+(default `type="button"`) with `oc-btn` classes; `disabled` sets the real `disabled`
+attribute (clicks are suppressed even under synthetic events).
+
+### `modal({ open, onClose, title?, children?, lockScroll?, class? })`
+
+An accessible dialog on core's `portal()`:
+
+- opens/closes reactively off your `open` signal — while open, the dialog lives in
+  `document.body`; on close the portal is disposed (nodes removed, effects stopped)
+- `role="dialog"`, `aria-modal="true"`, labelled by the title
+- **focus trap**: opening focuses the first focusable inside; Tab/Shift+Tab wrap at the
+  ends (never escaping the dialog); closing restores focus to the opener
+- Escape and backdrop clicks call `onClose` (you own the signal: set `open` to false)
+- `lockScroll` (default `true`) locks body scroll while open
+
+### `dropdown({ open, onClose, items, label?, anchor?, placement?, gap?, measure?, onToggle?, class? })`
+
+An overlay-anchored menu on core's `overlay()` (the #12 positioning work):
+
+- `items`: `Array<{ label, onselect?, disabled? }>` as `role="menuitem"`s in a
+  `role="menu"`; disabled items are inert
+- with no `anchor`, the kit renders its own trigger button (`aria-haspopup`, reactive
+  `aria-expanded`) and clicking it toggles `open`
+- keyboard: ArrowUp/Down move the highlight (wrapping, skipping disabled), Enter
+  selects, Escape closes
+- all geometry goes through overlay's injectable `measure` seam — tests and
+  non-visual contexts can inject recorded rects
+
+### `popover({ anchor, content, placement?, gap?, padding?, class?, measure? })`
+
+A thin convenience over core's `overlay()`: portals `content` and pins it to `anchor`
+with collision flipping and scroll/resize repositioning. Returns the `OverlayResult`
+handle (`element`, `position()`, `dispose()`), because a popover is anchored and
+positioned imperatively.
+
+### `tabs({ tabs, active, class? })`
+
+The full ARIA tabs pattern — `role="tablist"` / `role="tab"` with `aria-selected`,
+roving `tabindex`, one `role="tabpanel"` per tab:
+
+- `active`: your `Signal<string>` holding the active tab id
+- clicks select; Arrow Left/Right (and Up/Down, Home, End) move the active tab and
+  its focus, wrapping at the ends
+
+### `badge({ tone?, children?, class? })`
+
+A status pill: `tone` is `"neutral" | "primary" | "success" | "warning" | "danger" | "info"`.
+
+### `field({ form, name, label, type?, placeholder?, class? })`
+
+The eddo payoff — wire a `createForm` field with zero glue:
+
+```ts
+import { createForm, object, string } from "@orditojs/core";
+import { field } from "@orditojs/ui-components";
+
+const form = createForm(object({ email: string().min(5) }), { url: "/api/signup" });
+
+html`<form onsubmit=${...}>
+  ${field({ form, name: "email", label: "Email", type: "email" })}
+  <button type="submit">Sign up</button>
+</form>`;
+```
+
+The wrapper renders label + two-way-bound control + the field's **ranked error
+channel** (`fields.<name>.error` — client beats async beats server; each resolved
+channel clears), an `aria-invalid`/`aria-describedby` pair, and a dirty indicator that
+toggles with the field's dirty state. `type` accepts `"text" | "email" | "password" |
+"number" | "tel" | "url" | "textarea"`.
+
+### `navbar({ brand?, items?, class? })`
+
+A minimal `<nav>`: brand link plus a flat list of `NavbarItem`s
+(`{ label, href?, class? }`).
+
+## Testing
+
+The kit is dogfooded by its own tests with `@orditojs/core/testing` (`render`,
+`userEvent`, `settle`) over jsdom — modal focus trap/escape/restore, dropdown keyboard
+selection and overlay positioning through the measurement seam, tabs arrow-key
+navigation, reactive field errors, and `renderToString` SSR safety (the module graph
+touches no DOM at import time).
+
+## SSR
+
+Every component except `popover` (which is imperative by design) is SSR-safe: no
+module-level DOM access, and static renders serialize through core's
+`renderToString`. Stateful components render their closed states server-side.
