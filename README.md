@@ -3,7 +3,7 @@
 **One reactive graph from server cache to pixel.** A 2027-style web UI framework: fine-grained state, keyed async resources with SWR semantics, schema-native forms, and a zero-vDOM tagged-template runtime. **Zero runtime dependencies** — the kernel, data layer, form layer, and DOM layer are all first-party.
 
 ```ts
-import { signal, computed, resource, mutation, object, string, html, mount } from "@ordito/core";
+import { signal, computed, resource, mutation, object, string, html, mount } from "@orditojs/core";
 
 const search = signal("");
 
@@ -81,7 +81,7 @@ html`
 
 ## What v0.2 deliberately does *not* do yet
 
-SSR/resumability, the Arrow IPC adapter proper (`@ordito/arrow`), React interop and codemods, and canvas/`surface` bindings. The runtime `html` path still re-renders whole (unkeyed) arrays — use `keyed` for lists that change.
+SSR/resumability, the Arrow IPC adapter proper (`@orditojs/arrow`), React interop and codemods, and canvas/`surface` bindings. The runtime `html` path still re-renders whole (unkeyed) arrays — use `keyed` for lists that change.
 
 ## Development
 

@@ -31,7 +31,7 @@ export function Counter() {
 `,
     "Counter.tsx",
   );
-  assert.match(code, /import \{ signal \} from "@ordito\/core";/);
+  assert.match(code, /import \{ signal \} from "@orditojs\/core";/);
   assert.match(code, /const count = signal\(0\);/);
   assert.match(code, /onClick=\{\(\) => count\.set\(count\(\) \+ 1\)\}/);
   assert.match(code, />\{count\(\)\}/);
@@ -71,7 +71,7 @@ const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items]);
 `,
     "memo.tsx",
   );
-  assert.match(code, /import \{ computed \} from "@ordito\/core";/);
+  assert.match(code, /import \{ computed \} from "@orditojs\/core";/);
   assert.match(
     code,
     /const total = computed\(\(\) => items\.reduce\(\(a, b\) => a \+ b, 0\)\);/,
@@ -121,7 +121,7 @@ useEffect(() => {
 `,
     "effect.tsx",
   );
-  assert.match(code, /import \{ effect \} from "@ordito\/core";/);
+  assert.match(code, /import \{ effect \} from "@orditojs\/core";/);
   assert.match(code, /effect\(\(\) => \{/);
   assert.doesNotMatch(code, /\[id\]/);
   assert.match(code, /\/\/ ordito-debt: useEffect deps dropped/);
@@ -212,7 +212,7 @@ export function Dashboard() {
 `;
   const { code, debts } = transformSource(source, "Dashboard.tsx");
   // imports rewritten, useReducer kept with a debt
-  assert.match(code, /import \{ signal, computed, effect \} from "@ordito\/core";/);
+  assert.match(code, /import \{ signal, computed, effect \} from "@orditojs\/core";/);
   assert.match(code, /import \{ useReducer \} from "react";/);
   // signals + renames
   assert.match(code, /const query = signal\(""\);/);

@@ -3,7 +3,7 @@
 ## 0.3.0
 
 - **ssr**: `renderToString` (server-side DOM serialization) and `dehydrate`/`rehydrate` (resource-cache state resumability — a client restores cache entries and renders fresh with no pending flash; JSON payload, validated before applying).
-- **ipc**: the "ordito IPC" binary columnar wire format — `encodeTable`/`decodeTable` with zero-copy numeric columns (views into the same ArrayBuffer), 8-byte-aligned payloads, bool validity bitmaps, and a documented Arrow mapping for a future `@ordito/arrow` adapter.
+- **ipc**: the "ordito IPC" binary columnar wire format — `encodeTable`/`decodeTable` with zero-copy numeric columns (views into the same ArrayBuffer), 8-byte-aligned payloads, bool validity bitmaps, and a documented Arrow mapping for a future `@orditojs/arrow` adapter.
 - **dom**: `surface(source, render, opts)` — canvas bindings driven by graph invalidation (clear + redraw per settled change, batched); testable via `ctxFactory`.
 - **codemod** (dev tooling, `tools/codemod`): `transformSource` + CLI — useState→signal, useMemo→computed, useCallback→identity, React.memo/forwardRef→identity, useEffect→effect (debts flagged), useContext→bridged with debt; class components/HOCs/useReducer left with `ordito-debt` markers.
 - **tests**: 172 total.

@@ -620,7 +620,7 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
         edits.push({
           start: stmt.getStart(sf),
           end: stmt.getStart(sf),
-          parts: [lit(`import ${typeKw}{ ${renamed.join(", ")} } from "@ordito/core";\n`)],
+          parts: [lit(`import ${typeKw}{ ${renamed.join(", ")} } from "@orditojs/core";\n`)],
         });
       }
       continue;
@@ -630,7 +630,7 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
       continue;
     }
     const parts: string[] = [];
-    if (renamed.length > 0) parts.push(`import ${typeKw}{ ${renamed.join(", ")} } from "@ordito/core";`);
+    if (renamed.length > 0) parts.push(`import ${typeKw}{ ${renamed.join(", ")} } from "@orditojs/core";`);
     if (kept.length > 0) parts.push(`import ${typeKw}{ ${kept.join(", ")} } from "react";`);
     edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), parts: [lit(parts.join("\n"))] });
   }
