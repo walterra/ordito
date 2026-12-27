@@ -6,16 +6,15 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
-    "packages/core",
-    "packages/arrow"
+    "packages/*"
   ],
   "engines": {
     "node": ">=23.6"
   },
   "scripts": {
-    "build": "npm run build -w @orditojs/core && npm run build -w @orditojs/arrow",
-    "typecheck": "npm run typecheck -w @orditojs/core && npm run typecheck -w @orditojs/arrow",
-    "test": "npm run build && npm run test -w @orditojs/core && npm run test -w @orditojs/arrow",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run build --workspaces --if-present && npm run test --workspaces --if-present",
     "changeset": "changeset",
     "changeset:add": "changeset add",
     "changeset:status": "changeset status",
