@@ -1,0 +1,28 @@
+{
+  "name": "filament",
+  "version": "0.1.0",
+  "description": "One reactive graph from server cache to pixel: fine-grained state, keyed resources, schema-native forms, and a zero-vDOM DOM runtime. No runtime dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.9.0"
+  }
+}
