@@ -9,11 +9,29 @@
  *
  * The result's fragment ends with an empty anchor text node that marks the
  * insertion point; items are always positioned before it.
+ *
+ * Stable identity marker (SSR adoption): every item whose template renders
+ * exactly one top-level ELEMENT gets that element stamped with
+ * `data-okey="<key>"` (KEY_ATTR, src/dom/template.ts). `renderToString`
+ * serializes the marker, and during `hydrate()` the keyed-list slot adopts
+ * the server's marked nodes by key instead of re-rendering (see the
+ * `adoptKeyed` hook on TemplateResult): items the server didn't render are
+ * created normally, server nodes for keys no longer in the source are
+ * discarded. Item templates with multiple top-level nodes (or a non-element
+ * root) can't carry the marker and are always client-rendered.
  */
 import { effect } from "../kernel/effect.ts";
 import { effectScope } from "../kernel/scope.ts";
 import type { Computed, Signal } from "../kernel/signal.ts";
-import type { TemplateResult } from "./template.ts";
+import {
+  KEY_ATTR,
+  pauseAdoption,
+  renderForAdoptionOn,
+  type TemplateResult,
+} from "./template.ts";
+
+/** Node kinds used here (DOM constants, spelled locally). */
+const ELEMENT = 1;
 
 /** Stable identity per item for a keyed list. */
 export interface KeyOptions<T> {
@@ -64,6 +82,8 @@ export function keyed<T>(
 ): TemplateResult {
   const scope = effectScope();
   let fragment: DocumentFragment;
+  /** Assigned inside scope.run; the hydration hook (TemplateResult.adoptKeyed). */
+  let adoptKeyed: (nodes: readonly Node[]) => void = () => {};
   try {
     fragment = scope.run(() => {
       // Anchor: empty text node marking where items are inserted. It lives
@@ -74,11 +94,78 @@ export function keyed<T>(
 
       /** Live items by key, from the last reconcile. */
       const entries = new Map<string | number, Entry>();
+      /** The list value of the last reconcile (hydration re-reconciles it). */
+      let lastList: readonly T[] | null = null;
+      /**
+       * Hydration seed (set only inside adoptKeyed): server item nodes by
+       * `String(key)`; reconcile adopts them instead of calling render().
+       */
+      let adoptSeed: Map<string, Node> | null = null;
+      let adopted = false;
       // Disposing the result disposes templates that are still alive.
       scope.onDispose(() => {
         for (const { template } of entries.values()) template.dispose();
         entries.clear();
       });
+
+      /**
+       * Create one entry. Seeded (hydration) items adopt their server node:
+       * render(item) runs in target-adopt mode so the template's bindings
+       * are wired onto the existing node. Fresh items are rendered normally
+       * (with adoption suspended, so a plain render never consumes the
+       * hydration state) and stamped with the key marker.
+       */
+      const createEntry = (item: T, k: string | number): Entry => {
+        const seed = adoptSeed?.get(String(k));
+        if (seed !== undefined) {
+          adoptSeed?.delete(String(k));
+          const template = renderForAdoptionOn(seed as Element, () => render(item));
+          return { nodes: [...template.fragment.childNodes], template };
+        }
+        const template = pauseAdoption(() => render(item));
+        const kids = template.fragment.childNodes;
+        const root0 = kids.length === 1 ? kids[0] : undefined;
+        if (root0 !== undefined && root0.nodeType === ELEMENT) {
+          (root0 as Element).setAttribute(KEY_ATTR, String(k));
+        }
+        return { nodes: [...template.fragment.childNodes], template };
+      };
+
+      /**
+       * Hydration hook (TemplateResult.adoptKeyed): seed entries from the
+       * server's marked item nodes and re-reconcile the last list value.
+       * Keys present in both adopt the server nodes (same Node objects,
+       * bindings wired onto them); keys only in the source are rendered;
+       * server nodes whose key is gone from the source are discarded.
+       */
+      const adoptKeyedHook = (nodes: readonly Node[]): void => {
+        if (adopted) return; // one-shot: a slot hands its nodes over once
+        adopted = true;
+        // The initial client render never reaches the live DOM: detach its
+        // nodes and dispose its effects/listeners so nothing leaks.
+        for (const { nodes: itemNodes, template } of entries.values()) {
+          for (const node of itemNodes) {
+            if (node.parentNode !== null) node.parentNode.removeChild(node);
+          }
+          template.dispose();
+        }
+        entries.clear();
+        adoptSeed = new Map();
+        for (const node of nodes) {
+          if (node.nodeType !== ELEMENT) continue;
+          const k = (node as Element).getAttribute(KEY_ATTR);
+          if (k !== null) adoptSeed.set(k, node);
+        }
+        try {
+          if (lastList !== null) reconcile(lastList);
+        } catch (error) {
+          adoptSeed = null;
+          scope.dispose();
+          throw error;
+        }
+        adoptSeed = null;
+      };
+      adoptKeyed = adoptKeyedHook;
 
       const reconcile = (list: readonly T[]): void => {
         // Validate keys first: duplicates within one list are a bug.
@@ -90,6 +177,7 @@ export function keyed<T>(
           }
           keys.add(k);
         }
+        lastList = list;
 
         // Resolve each item: reuse its entry, or create and adopt nodes.
         const next = new Map<string | number, Entry>();
@@ -97,8 +185,7 @@ export function keyed<T>(
           const k = options.key(item);
           let entry = entries.get(k);
           if (entry === undefined) {
-            const template = render(item);
-            entry = { nodes: [...template.fragment.childNodes], template };
+            entry = createEntry(item, k);
             entries.set(k, entry);
           }
           next.set(k, entry);
@@ -144,5 +231,5 @@ export function keyed<T>(
     scope.dispose();
     throw error;
   }
-  return { fragment, dispose: () => scope.dispose() };
+  return { fragment, dispose: () => scope.dispose(), adoptKeyed };
 }

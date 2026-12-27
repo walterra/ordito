@@ -1,0 +1,5 @@
+---
+'@orditojs/core': minor
+---
+
+Keyed-list hydration adoption: `keyed()` stamps each single-element item root with a stable `data-okey="<key>"` marker that `renderToString` serializes, and `hydrate()` adopts the server's item nodes by key instead of re-rendering the list slot — surviving keys reuse the exact server nodes (same Node objects, bindings wired onto them), keys the server didn't render are created normally, and server nodes for stale keys are discarded. A 500-row server-rendered keyed list hydrates with zero node replacements, focused inputs survive (hydrate() captures and restores `document.activeElement`), and live bindings keep updating the adopted rows. Unkeyed array slots keep the documented v0.1 re-render behavior; structural mismatches outside keyed lists still throw the existing clear error. (#19)
