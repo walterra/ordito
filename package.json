@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/core",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "One reactive graph from server cache to pixel: fine-grained state, keyed resources, schema-native forms, and a zero-vDOM DOM runtime. No runtime dependencies.",
   "keywords": [
     "reactive",
