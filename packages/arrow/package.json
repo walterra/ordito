@@ -39,7 +39,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -b tsconfig.build.json",
     "fixtures": "node tools/fixtures/generate-arrow.mjs"
   },
   "dependencies": {
