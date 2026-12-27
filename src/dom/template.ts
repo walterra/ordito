@@ -194,13 +194,15 @@ function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
 
 /**
  * Render a list of items (primitives or TemplateResults) at `marker`,
- * re-rendering the whole list whenever `source` changes.
+ * re-rendering the list whenever `source` changes.
  *
- * Nested TemplateResults are owned by the list: they are disposed when the
- * list re-renders and when the owning scope is disposed.
+ * Nodes are adopted once per item identity and reused across renders (a
+ * template's nodes are moved out of its fragment, so re-reading the fragment
+ * would find nothing). Templates for items that leave the list are disposed;
+ * templates still owned at scope disposal are disposed with the owner.
  *
- * v0.1 limitation: there is no keyed diffing — every change replaces all
- * rendered nodes, so item identity (and any state held in them) is lost.
+ * v0.1 limitation: there is no keyed diffing and duplicate item identities
+ * share one set of nodes — every change rebuilds node placement.
  */
 function bindList(
   marker: Text,
@@ -208,27 +210,42 @@ function bindList(
   source: Reactive | null,
   owned: TemplateResult[],
 ): void {
-  let rendered: Node[] = [];
+  /** item identity -> the DOM nodes currently representing it */
+  const cache = new Map<unknown, Node[]>();
+  /** item order of the last render */
+  let order: unknown[] = [];
+
   const render = (list: readonly unknown[]): void => {
     const parent = marker.parentNode;
-    for (const node of rendered) parent?.removeChild(node);
-    for (const nested of owned.splice(0)) nested.dispose();
-    rendered = [];
     if (parent === null) return;
-    const fresh: Node[] = [];
-    for (const item of list) {
-      if (isTemplateResult(item)) {
-        owned.push(item);
-        for (const child of [...item.fragment.childNodes]) fresh.push(child);
-      } else {
-        fresh.push(document.createTextNode(String(item)));
-      }
+    // Detach everything from the previous render.
+    for (const item of order) {
+      for (const node of cache.get(item) ?? []) parent.removeChild(node);
     }
-    for (const node of fresh) {
-      parent.insertBefore(node, marker);
-      rendered.push(node);
+    // Re-insert in list order, reusing adopted nodes by identity.
+    const present = new Set<unknown>();
+    order = [];
+    for (const item of list) {
+      present.add(item);
+      let nodes = cache.get(item);
+      if (nodes === undefined) {
+        nodes = isTemplateResult(item)
+          ? [...item.fragment.childNodes]
+          : [document.createTextNode(String(item))];
+        cache.set(item, nodes);
+        if (isTemplateResult(item)) owned.push(item);
+      }
+      for (const node of nodes) parent.insertBefore(node, marker);
+      order.push(item);
+    }
+    // Evict and dispose templates whose items left the list.
+    for (const [item, nodes] of [...cache]) {
+      if (present.has(item)) continue;
+      cache.delete(item);
+      if (isTemplateResult(item)) item.dispose();
     }
   };
+
   render(items);
   if (source !== null) {
     effect(() => {
