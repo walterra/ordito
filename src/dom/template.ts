@@ -3,7 +3,12 @@
  *
  * The static skeleton of each template literal is parsed once and cached in a
  * WeakMap keyed by the strings array identity; every invocation clones it and
- * resolves each interpolation into a fine-grained binding. All effects and
+ * resolves each interpolation into a fine-grained binding. The clone is the
+ * per-invocation state: everything mutable a template writes into (slots,
+ * markers, effects, listeners) is created from the clone, never from the
+ * cached skeleton, so a cached skeleton is safe to instantiate unlimited
+ * times. Hits and misses are observable via parseCacheStats (src/devtools).
+ * All effects and
  * listeners a template creates live in a per-invocation kernel scope;
  * {@link TemplateResult.dispose} stops them.
  *
@@ -21,6 +26,10 @@
  */
 import { effect } from "../kernel/effect.ts";
 import { effectScope, type Scope } from "../kernel/scope.ts";
+import {
+  recordParseCacheHit,
+  recordParseCacheMiss,
+} from "../devtools/parse-cache.ts";
 
 /** Node kinds the runtime branches on (DOM constants, spelled locally). */
 const ELEMENT = 1;
@@ -68,6 +77,7 @@ function isTemplateResult(value: unknown): value is TemplateResult {
 function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
   let skeleton = skeletons.get(strings);
   if (skeleton === undefined) {
+    recordParseCacheMiss();
     let markup = strings[0] ?? "";
     for (let i = 1; i < strings.length; i += 1) {
       markup += `${SENTINEL}${i - 1}${SENTINEL}${strings[i]}`;
@@ -78,6 +88,8 @@ function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
       skeleton.appendChild(child);
     }
     skeletons.set(strings, skeleton);
+  } else {
+    recordParseCacheHit();
   }
   const fragment = document.createDocumentFragment();
   fragment.appendChild(skeleton.cloneNode(true));
