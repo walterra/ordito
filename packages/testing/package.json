@@ -1,0 +1,53 @@
+{
+  "name": "@orditojs/testing",
+  "version": "0.1.0",
+  "description": "Testing companion for ordito: @testing-library/dom queries bound to ordito's deterministic render()/settle() primitives. Ergonomic queries, no wall-clock sleeps.",
+  "keywords": [
+    "testing",
+    "testing-library",
+    "dom-testing-library",
+    "reactive",
+    "signals",
+    "ordito"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "directory": "packages/testing",
+    "url": "git+https://github.com/walterra/ordito.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -b tsconfig.build.json"
+  },
+  "dependencies": {
+    "@orditojs/core": "workspace:^",
+    "@testing-library/dom": "^10.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.0"
+  }
+}
