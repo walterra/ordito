@@ -8,8 +8,22 @@
  * int8/16/32/64, uint8/16/32/64, float32/64, utf8 (offsets+data → fresh
  * string arrays). Multiple record batches append rows into one table.
  * Nulls: validity bitmap honored — null slots become undefined (numeric)
- * / null (utf8, bool). Dictionary-encoded fields throw a clear
- * "unsupported in v0.4" error.
+ * / null (utf8, bool).
+ *
+ * ## Dictionaries
+ *
+ * Dictionary-encoded fields (utf8 or numeric values, int8/16/32 indices)
+ * are decoded into MATERIALIZED columns: every record batch's codes are
+ * resolved through the current dictionary batch into fresh JS arrays. JS
+ * has no zero-copy representation for decoded strings, and index lookups
+ * cannot alias the dictionary buffer for numerics either, so dictionary
+ * columns are never typed-array views — they materialize, by design.
+ * Arrow IPC streams repeat dictionary batch messages (one per record
+ * batch); each is applied as it arrives (replacing the column's current
+ * dictionary, or appending on delta batches), so codes always resolve
+ * against the dictionary in force when their record batch is read. The
+ * `isOrdered` flag is accepted (ordered and unordered dictionaries both
+ * decode identically — order is not ordito's business).
  *
  * ## Framing
  *
@@ -43,7 +57,7 @@
  */
 
 import { rawTable, type Table } from "../data/table.ts";
-import { FbBuffer } from "./flatbuffers.ts";
+import { FbBuffer, type FbTable } from "./flatbuffers.ts";
 
 /** Stream magic: "ARROW1" + two zero bytes. */
 const MAGIC = [0x41, 0x52, 0x52, 0x4f, 0x57, 0x31, 0x00, 0x00] as const;
@@ -72,6 +86,17 @@ const FIELD_DICTIONARY = 4;
 const BATCH_LENGTH = 0;
 const BATCH_NODES = 1;
 const BATCH_BUFFERS = 2;
+/** DictionaryBatch header slots (Message.fbs). */
+const DICT_BATCH_ID = 0;
+const DICT_BATCH_DATA = 1;
+const DICT_BATCH_IS_DELTA = 2;
+/** DictionaryEncoding table slots (Schema.fbs). */
+const DE_ID = 0;
+const DE_INDEX_TYPE = 1;
+/** DE slot 2 is `isOrdered`: accepted, deliberately ignored. */
+const DE_KIND = 3;
+/** The only dictionary kind we know: a dense array of values. */
+const KIND_DENSE_ARRAY = 0;
 
 type NumericCtor =
   | Int8ArrayConstructor
@@ -85,18 +110,32 @@ type NumericCtor =
   | Float32ArrayConstructor
   | Float64ArrayConstructor;
 
+/** A dictionary-encoded field's encoding metadata (Schema.fbs). */
+interface ArrowDictionary {
+  /** Dictionary id, linking record batches to DictionaryBatch messages. */
+  readonly id: number;
+  /** Typed-array constructor for the physical index buffer. */
+  readonly indexCtor: NumericCtor;
+}
+
 /** A decoded Arrow field: column kind + physical width for numerics. */
 interface ArrowField {
   readonly name: string;
   readonly kind: "bool" | "int" | "float" | "utf8";
   readonly bitWidth: 8 | 16 | 32 | 64;
   readonly signed: boolean;
+  /** Present when the field is dictionary-encoded; `kind` describes the
+   *  decoded VALUE type, while the record batch carries index codes. */
+  readonly dictionary: ArrowDictionary | null;
 }
 
 /** One column accumulating per-batch storage pieces until the stream ends. */
 interface ColumnAcc {
   readonly name: string;
   readonly pieces: ArrayLike<unknown>[];
+  /** For dictionary columns: the decoded dictionary values in force
+   *  (null until a DictionaryBatch message for this column arrives). */
+  dictionary: unknown[] | null;
 }
 
 function arrowError(message: string): Error {
@@ -157,6 +196,34 @@ function numericView(
   return new UncheckedCtor(bytes.subarray(byteOffset, byteOffset + length * width));
 }
 
+/** Typed-array constructor for a dictionary index type (int8/16/32). */
+function indexCtor(bitWidth: number, signed: boolean): NumericCtor {
+  if (bitWidth === 8) return signed ? Int8Array : Uint8Array;
+  if (bitWidth === 16) return signed ? Int16Array : Uint16Array;
+  return signed ? Int32Array : Uint32Array;
+}
+
+/** Parse a DictionaryEncoding table into its metadata, or throw clearly. */
+function parseDictionaryEncoding(enc: FbTable, name: string): ArrowDictionary {
+  const kind = enc.i16(DE_KIND);
+  if (kind !== KIND_DENSE_ARRAY) {
+    throw arrowError(
+      `unknown dictionary kind ${kind} for column "${name}" (only kind ${KIND_DENSE_ARRAY} — dense arrays — is supported)`,
+    );
+  }
+  const indexType = enc.sub(DE_INDEX_TYPE);
+  if (indexType === null) {
+    throw arrowError(`dictionary-encoded column "${name}" declares no index type`);
+  }
+  const bitWidth = indexType.i32(0);
+  if (bitWidth !== 8 && bitWidth !== 16 && bitWidth !== 32) {
+    throw arrowError(
+      `dictionary index type int${bitWidth} unsupported for column "${name}" (indices must be int8/int16/int32)`,
+    );
+  }
+  return { id: Number(enc.i64(DE_ID)), indexCtor: indexCtor(bitWidth, indexType.u8(1) === 1) };
+}
+
 /** Parse the Schema message: endianness + decodable fields, in order. */
 function parseSchema(msg: ReturnType<FbBuffer["root"]>): ArrowField[] {
   const schema = msg.sub(MSG_HEADER);
@@ -170,12 +237,10 @@ function parseSchema(msg: ReturnType<FbBuffer["root"]>): ArrowField[] {
   const fields: ArrowField[] = [];
   for (let i = 0; i < count; i++) {
     const field = schema.vectorTable(SCHEMA_FIELDS, i);
-    if (field.has(FIELD_DICTIONARY)) {
-      throw arrowError(
-        `dictionary-encoded column "${field.str(FIELD_NAME) ?? "?"}" is unsupported in v0.4`,
-      );
-    }
     const name = field.str(FIELD_NAME) ?? "";
+    const dictionary = field.has(FIELD_DICTIONARY)
+      ? parseDictionaryEncoding(field.sub(FIELD_DICTIONARY)!, name)
+      : null;
     const tag = field.u8(FIELD_TYPE_TAG);
     if (tag === TYPE_INT) {
       const int = field.sub(FIELD_TYPE);
@@ -188,6 +253,7 @@ function parseSchema(msg: ReturnType<FbBuffer["root"]>): ArrowField[] {
         kind: "int",
         bitWidth: bitWidth as 8 | 16 | 32 | 64,
         signed: int?.u8(1) === 1,
+        dictionary,
       });
     } else if (tag === TYPE_FLOATING_POINT) {
       // The FloatingPoint.precision field is the Precision enum
@@ -201,11 +267,15 @@ function parseSchema(msg: ReturnType<FbBuffer["root"]>): ArrowField[] {
         kind: "float",
         bitWidth: precision === 1 ? 32 : 64,
         signed: true,
+        dictionary,
       });
     } else if (tag === TYPE_UTF8) {
-      fields.push({ name, kind: "utf8", bitWidth: 32, signed: true });
+      fields.push({ name, kind: "utf8", bitWidth: 32, signed: true, dictionary });
     } else if (tag === TYPE_BOOL) {
-      fields.push({ name, kind: "bool", bitWidth: 8, signed: true });
+      if (dictionary !== null) {
+        throw arrowError(`dictionary encoding over bool column "${name}" is unsupported`);
+      }
+      fields.push({ name, kind: "bool", bitWidth: 8, signed: true, dictionary: null });
     } else {
       throw arrowError(`unsupported field type ${tag} for column "${name}" (v0.4 decodes bool/int/uint/float/utf8 only)`);
     }
@@ -224,10 +294,12 @@ function parseSchema(msg: ReturnType<FbBuffer["root"]>): ArrowField[] {
  * with stream framing) — as either a {@link Uint8Array} or an
  * {@link ArrayBuffer}. Single-batch, null-free numeric columns come back
  * as typed-array views into the input buffer (zero-copy); see the module
- * docs for the full fidelity model.
+ * docs for the full fidelity model. Dictionary-encoded columns decode
+ * into materialized (fresh) columns; see "Dictionaries" above.
  *
  * @throws Error on bad magic, truncation, unknown/big-endian streams, or
- *   dictionary-encoded columns ("unsupported in v0.4").
+ *   unsupported dictionary encodings (unknown kind, index type other than
+ *   int8/16/32, truncated dictionary batches).
  */
 export function arrowTable(ipcBytes: ArrayBuffer | Uint8Array): Table {
   let bytes: Uint8Array;
@@ -288,9 +360,12 @@ export function arrowTable(ipcBytes: ArrayBuffer | Uint8Array): Table {
         throw arrowError("stream carries more than one Schema message");
       }
       fields = parseSchema(msg);
-      columns.push(...fields.map((f) => ({ name: f.name, pieces: [] })));
+      columns.push(...fields.map((f) => ({ name: f.name, pieces: [], dictionary: null })));
     } else if (headerType === HEADER_DICTIONARY_BATCH) {
-      throw arrowError("dictionary batches are unsupported in v0.4");
+      if (fields === null) {
+        throw arrowError("DictionaryBatch arrived before the Schema message");
+      }
+      applyDictionaryBatch(msg, body, fields, columns);
     } else if (headerType === HEADER_RECORD_BATCH) {
       if (fields === null) {
         throw arrowError("RecordBatch arrived before the Schema message");
@@ -313,6 +388,141 @@ export function arrowTable(ipcBytes: ArrayBuffer | Uint8Array): Table {
     columns.map((c) => ({ name: c.name, values: merge(c.pieces) })),
     rowCount,
   );
+}
+
+/**
+ * Apply one DictionaryBatch message: decode its values against the
+ * message body and install them on the column it addresses. Replacement
+ * batches (`isDelta` false — the common per-record-batch repeat in
+ * streams) overwrite the column's dictionary; delta batches append to it.
+ */
+function applyDictionaryBatch(
+  msg: ReturnType<FbBuffer["root"]>,
+  body: Uint8Array,
+  fields: readonly ArrowField[],
+  columns: readonly ColumnAcc[],
+): void {
+  const dictBatch = msg.sub(MSG_HEADER);
+  if (dictBatch === null) {
+    throw arrowError("DictionaryBatch message carries no dictionary batch");
+  }
+  const id = Number(dictBatch.i64(DICT_BATCH_ID));
+  const colIdx = fields.findIndex((f) => f.dictionary?.id === id);
+  if (colIdx === -1) {
+    const known = fields
+      .map((f) => (f.dictionary ? `${f.dictionary.id} ("${f.name}")` : null))
+      .filter((s): s is string => s !== null);
+    throw arrowError(
+      `DictionaryBatch for unknown dictionary id ${id} (schema declares dictionaries: ${known.join(", ") || "none"})`,
+    );
+  }
+  const field = fields[colIdx]!;
+  const isDelta = dictBatch.u8(DICT_BATCH_IS_DELTA) === 1;
+  const data = dictBatch.sub(DICT_BATCH_DATA);
+  if (data === null) {
+    throw arrowError(`DictionaryBatch for column "${field.name}" carries no data`);
+  }
+  const dictLen = Number(data.i64(BATCH_LENGTH));
+  if (!Number.isInteger(dictLen) || dictLen < 0) {
+    throw arrowError(
+      `truncated dictionary batch for column "${field.name}": implausible length ${dictLen}`,
+    );
+  }
+  if (data.vectorLength(BATCH_NODES) !== 1) {
+    throw arrowError(
+      `dictionary batch for column "${field.name}": expected 1 node, got ${data.vectorLength(BATCH_NODES)}`,
+    );
+  }
+  const nodeLength = Number(data.vectorStructI64(BATCH_NODES, 0, 0));
+  if (nodeLength !== dictLen) {
+    throw arrowError(
+      `truncated dictionary batch for column "${field.name}": data declares ${dictLen} rows but its node declares ${nodeLength}`,
+    );
+  }
+  const bufferCount = data.vectorLength(BATCH_BUFFERS);
+  let bufIdx = 0;
+  const takeBuffer = (): { offset: number; length: number } => {
+    if (bufIdx >= bufferCount) {
+      throw arrowError(
+        `truncated dictionary batch for column "${field.name}": buffer list exhausted at buffer ${bufIdx}`,
+      );
+    }
+    const buf = {
+      offset: Number(data.vectorStructI64(BATCH_BUFFERS, bufIdx, 0)),
+      length: Number(data.vectorStructI64(BATCH_BUFFERS, bufIdx, 1)),
+    };
+    bufIdx++;
+    // Every declared buffer must fit the message body: a length past the
+    // end means the dictionary batch was truncated or is corrupt.
+    if (buf.offset + buf.length > body.byteLength) {
+      throw arrowError(
+        `truncated dictionary batch for column "${field.name}": buffer of ${buf.length} bytes at ${buf.offset} ` +
+          `runs past the ${body.byteLength}-byte message body`,
+      );
+    }
+    return buf;
+  };
+
+  // Same layout heuristic as record batches: skip a zero-length leading
+  // validity placeholder, then the bitmap when the dictionary has nulls.
+  if (dictLen > 0 && bufIdx < bufferCount && data.vectorStructI64(BATCH_BUFFERS, bufIdx, 1) === 0n) {
+    takeBuffer();
+  }
+  const nullCount = Number(data.vectorStructI64(BATCH_NODES, 0, 1));
+  const validity = nullCount > 0 ? takeBuffer() : null;
+  const isNull =
+    validity === null
+      ? null
+      : (row: number): boolean => {
+          const byte = body[validity.offset + (row >> 3)] ?? 0;
+          return ((byte >> (row & 7)) & 1) === 0;
+        };
+
+  const values = decodeDictionaryValues(field, dictLen, takeBuffer, body, isNull);
+  const column = columns[colIdx]!;
+  if (isDelta && column.dictionary !== null) {
+    column.dictionary.push(...values);
+  } else {
+    column.dictionary = values;
+  }
+}
+
+/** Decode one dictionary batch's values (utf8 offsets+data, or numerics). */
+function decodeDictionaryValues(
+  field: ArrowField,
+  dictLen: number,
+  takeBuffer: () => { offset: number; length: number },
+  body: Uint8Array,
+  isNull: ((row: number) => boolean) | null,
+): unknown[] {
+  const values: unknown[] = new Array(dictLen);
+  if (field.kind === "utf8") {
+    const offsets = numericView(body, takeBuffer().offset, dictLen + 1, Int32Array);
+    const data = takeBuffer();
+    const lastOffset = offsets[dictLen] as number;
+    if (data.offset + lastOffset > body.byteLength) {
+      throw arrowError(
+        `truncated dictionary batch for column "${field.name}": utf8 offsets overrun the data buffer — truncated or corrupt dictionary`,
+      );
+    }
+    for (let i = 0; i < dictLen; i++) {
+      values[i] = isNull?.(i)
+        ? null
+        : new TextDecoder().decode(
+            body.subarray(data.offset + (offsets[i] as number), data.offset + (offsets[i + 1] as number)),
+          );
+    }
+    return values;
+  }
+
+  // Numeric dictionary values: materialize through a typed view (or a
+  // fresh array when the dictionary itself carries nulls).
+  const Ctor = numericCtor(field);
+  const view = numericView(body, takeBuffer().offset, dictLen, Ctor);
+  for (let i = 0; i < dictLen; i++) {
+    values[i] = isNull?.(i) ? undefined : view[i];
+  }
+  return values;
 }
 
 /** One decoded record batch: append each column's storage into the table.
@@ -376,10 +586,65 @@ function decodeRecordBatch(
       return ((byte >> (row & 7)) & 1) === 0;
     };
 
-    const piece = decodeColumn(field, rows, takeBuffer, body, hasValidity ? isNull : null);
+    let piece: ArrayLike<unknown>;
+    if (field.dictionary !== null) {
+      const dict = columns[i]!.dictionary;
+      if (dict === null) {
+        throw arrowError(
+          `RecordBatch column "${field.name}" is dictionary-encoded (dictionary id ${field.dictionary.id}) ` +
+            `but no DictionaryBatch message for it arrived before this batch`,
+        );
+      }
+      piece = decodeDictionaryColumn(field, dict, rows, takeBuffer, body, hasValidity ? isNull : null);
+    } else {
+      piece = decodeColumn(field, rows, takeBuffer, body, hasValidity ? isNull : null);
+    }
     columns[i]!.pieces.push(piece);
   }
   return rows;
+}
+
+/**
+ * Decode one dictionary column of one record batch: resolve each index
+ * code through the current dictionary into a FRESH array (materialized —
+ * index lookups cannot alias the dictionary buffer, and decoded strings
+ * have no zero-copy JS representation). Index nulls stay null (utf8) or
+ * undefined (numerics), per the column null contract.
+ */
+function decodeDictionaryColumn(
+  field: ArrowField,
+  dict: readonly unknown[],
+  rows: number,
+  takeBuffer: () => { offset: number; length: number },
+  body: Uint8Array,
+  isNull: ((row: number) => boolean) | null,
+): ArrayLike<unknown> {
+  const values: unknown[] = new Array(rows);
+  const Ctor = field.dictionary!.indexCtor;
+  const width = (Ctor as { BYTES_PER_ELEMENT: number }).BYTES_PER_ELEMENT;
+  const indexBuf = takeBuffer();
+  if (indexBuf.offset + rows * width > body.byteLength) {
+    throw arrowError(
+      `truncated stream: dictionary indices for column "${field.name}" need ${rows * width} bytes at ` +
+        `${indexBuf.offset}, but the message body is ${body.byteLength} bytes`,
+    );
+  }
+  const indices = numericView(body, indexBuf.offset, rows, Ctor);
+  for (let r = 0; r < rows; r++) {
+    if (isNull?.(r)) {
+      values[r] = field.kind === "utf8" ? null : undefined;
+      continue;
+    }
+    const code = indices[r] as number;
+    if (code < 0 || code >= dict.length) {
+      throw arrowError(
+        `dictionary index ${code} out of range for column "${field.name}" (dictionary has ${dict.length} ` +
+          `values) — truncated or corrupt dictionary batch`,
+      );
+    }
+    values[r] = dict[code];
+  }
+  return values;
 }
 
 /** Decode one column of one batch into storage (typed view or fresh array). */
