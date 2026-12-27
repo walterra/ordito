@@ -80,6 +80,10 @@ const dispose = hydrate(root, () => view); // bind onto the existing markup,
 - **Codemods** (dev tooling) — `tools/codemod` mechanically transforms React hooks to ordito primitives and flags the rest with debt markers.
 - **Graph tracing** — `startTracing()` counts effect runs per effect and DOM mutation records; assert that changing one signal wakes exactly the effects that read it.
 
+## Testing
+
+`@orditojs/core/testing` is first-party and zero-dep: `render()` (typed handle collection), real-event `userEvent`, deterministic `settle()`/`waitFor`, and tracing assertions — no sleeps, no flaky timers. The companion **`@orditojs/testing`** (`packages/testing`) layers `@testing-library/dom` on top: `renderWith()` returns the container bound to RTL's full query surface (`getByRole`, `findByText`, `within`, …), with `findBy*` polling through `settle()` rather than timers — ergonomic queries, still fully deterministic. See the package README for the settle discipline and when to use core's vs RTL's `userEvent`.
+
 ## Forms in 30 seconds
 
 ```ts
@@ -108,8 +112,12 @@ html`
 pnpm workspace monorepo, released with changesets (each package published from `release.yml` with OIDC provenance):
 
 ```
-packages/core    @orditojs/core        — the framework (kernel, resource, form, dom, ssr, data, ipc, devtools, testing subpath)
-packages/arrow   @orditojs/arrow       — Arrow IPC stream reader (depends on core)
+packages/core          @orditojs/core          — the framework (kernel, resource, form, dom, ssr, data, ipc, devtools, testing subpath)
+packages/arrow         @orditojs/arrow         — Arrow IPC stream reader (depends on core)
+packages/icons         @orditojs/icons         — tree-shakable icon components (depends on core)
+packages/markdown      @orditojs/markdown      — first-party markdown renderer (CommonMark + GFM, sanitized)
+packages/ui-components @orditojs/ui-components — component kit: button, modal, dropdown, popover, tabs, field, navbar
+packages/testing       @orditojs/testing       — testing companion: RTL-dom queries over core's deterministic primitives
 ```
 
 ## Development
