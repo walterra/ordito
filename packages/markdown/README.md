@@ -31,6 +31,24 @@ Returns a `TemplateResult`. Runs the pipeline, compiles the HTML once per unique
 
 Drops the compile cache (for tests).
 
+## Streaming
+
+Chat/assistant answers arrive token by token, and the source is frequently mid-construct (unclosed fences, half-written tables). Re-parsing and re-creating the whole document per chunk is the classic streaming-markdown perf trap — `@orditojs/markdown` avoids it:
+
+```ts
+import { createStreamRenderer, streamingMarkdown } from "@orditojs/markdown";
+
+const renderer = createStreamRenderer(); // options: { sanitize?, gfm? } — same as markdown()
+document.body.append(renderer.result.fragment); // insert the result ONCE
+
+onToken(() => renderer.update(sourceSoFar)); // mutates in place, no layout churn
+onDone(() => renderer.dispose());
+```
+
+**How it works.** The source is split at the last STABLE BLOCK BOUNDARY — a block the parser will not re-parse differently when more text arrives (a closed fence, a completed heading, a paragraph closed by a blank line). Stable blocks render once through the normal cached `markdown()` path and their DOM nodes are then reused in place: prefix nodes keep `===` identity as the tail grows, so already-rendered content never flickers or re-lays-out. The unstable tail renders through a cheap path: it is parsed standalone (a small string) through the same pipeline (sanitize + GFM subset included) and cached in a bounded LRU (default 32 entries, `clearStreamingCache()` / `setStreamingCacheLimit()`). A tail that never stabilizes renders as markdown for as far as it parses — an unclosed fence streams as a code block, a half-written table stays sane.
+
+**Per-token cost (measured, jsdom).** Per `update()`: one remark-parse over the region after the last stable block, plus one pipeline run for a changed tail. On a ~2.9KB chat-style document streamed in ~10-char chunks: ~2ms per update while the current paragraph grows toward ~1KB, roughly linear in the tail size; the naive full-document re-parse costs ~3.1ms per chunk and grows with the whole document. `streamingMarkdown(source)` is the one-shot entry point for rendering a completed (or any static) source — mid-construct sources render sanely through the cached `markdown()` path.
+
 ## Safety
 
 **Sanitized by default.** With the default `sanitize: true`:
