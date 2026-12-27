@@ -1,0 +1,1 @@
+export { arrowTable } from "./ipc.ts";

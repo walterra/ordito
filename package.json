@@ -1,50 +1,21 @@
 {
-  "name": "@orditojs/core",
-  "version": "0.6.0",
-  "description": "One reactive graph from server cache to pixel: fine-grained state, keyed resources, schema-native forms, and a zero-vDOM DOM runtime. No runtime dependencies.",
-  "keywords": [
-    "reactive",
-    "signals",
-    "fine-grained-reactivity",
-    "ui-framework",
-    "typescript",
-    "zero-dependencies",
-    "swr",
-    "forms",
-    "columnar",
-    "no-vdom"
-  ],
+  "name": "ordito",
+  "private": true,
+  "version": "0.0.0",
+  "description": "ordito monorepo — @orditojs/core and companions",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/walterra/ordito.git"
-  },
   "type": "module",
-  "sideEffects": false,
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
-    "./testing": {
-      "types": "./dist/testing/index.d.ts",
-      "default": "./dist/testing/index.js"
-    }
-  },
-  "files": [
-    "dist",
-    "src",
-    "README.md",
-    "CHANGELOG.md",
-    "LICENSE"
+  "workspaces": [
+    "packages/core",
+    "packages/arrow"
   ],
   "engines": {
     "node": ">=23.6"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "npm run build -w @orditojs/core && npm run build -w @orditojs/arrow",
+    "typecheck": "npm run typecheck -w @orditojs/core && npm run typecheck -w @orditojs/arrow",
+    "test": "npm run build && npm run test -w @orditojs/core && npm run test -w @orditojs/arrow",
     "changeset": "changeset",
     "changeset:add": "changeset add",
     "changeset:status": "changeset status",
@@ -54,10 +25,6 @@
   "devDependencies": {
     "@changesets/changelog-github": "^0.5.2",
     "@changesets/cli": "^2.29.8",
-    "@changesets/get-github-info": "^0.7.0",
-    "@types/node": "^24.0.0",
-    "apache-arrow": "^21.2.0",
-    "jsdom": "^31.3.0",
-    "typescript": "^5.9.0"
+    "@changesets/get-github-info": "^0.7.0"
   }
 }

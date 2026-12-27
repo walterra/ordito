@@ -220,12 +220,12 @@ export function table(
  * including typed-array views, which `table()` rejects because they are
  * not `Array`s — and every column must already agree with `rowCount`.
  *
- * @internal Used by `src/arrow/ipc.ts` to hand zero-copy typed-array
- * views straight through to the table. Not exported from `src/index.ts`
- * until the Arrow adapter is wired; internal callers must guarantee the
- * storage matches `rowCount`. Typed-array columns surface as the
- * underlying view (index/length reads work; Array methods are absent on
- * typed arrays by design).
+ * Public API for ADAPTER AUTHORS: this is the seam data-source adapters
+ * (e.g. `@orditojs/arrow`'s `arrowTable()`) use to hand zero-copy
+ * typed-array views straight through to the table. Internal callers must
+ * guarantee the storage matches `rowCount`. Typed-array columns surface as
+ * the underlying view (index/length reads work; Array methods are absent
+ * on typed arrays by design).
  */
 export function rawTable(
   columns: readonly { readonly name: string; readonly values: ArrayLike<unknown> }[],

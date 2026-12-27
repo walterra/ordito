@@ -1,0 +1,55 @@
+{
+  "name": "@orditojs/core",
+  "version": "0.6.0",
+  "description": "One reactive graph from server cache to pixel: fine-grained state, keyed resources, schema-native forms, and a zero-vDOM DOM runtime. No runtime dependencies.",
+  "keywords": [
+    "reactive",
+    "signals",
+    "fine-grained-reactivity",
+    "ui-framework",
+    "typescript",
+    "zero-dependencies",
+    "swr",
+    "forms",
+    "columnar",
+    "no-vdom"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "directory": "packages/core",
+    "url": "git+https://github.com/walterra/ordito.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.0"
+  }
+}
