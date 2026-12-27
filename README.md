@@ -1,9 +1,9 @@
-# filament
+# ordito
 
 **One reactive graph from server cache to pixel.** A 2027-style web UI framework: fine-grained state, keyed async resources with SWR semantics, schema-native forms, and a zero-vDOM tagged-template runtime. **Zero runtime dependencies** — the kernel, data layer, form layer, and DOM layer are all first-party.
 
 ```ts
-import { signal, computed, resource, mutation, object, string, html, mount } from "filament";
+import { signal, computed, resource, mutation, object, string, html, mount } from "@ordito/core";
 
 const search = signal("");
 
@@ -71,7 +71,7 @@ html`
 - **SSR/state resumability** — `renderToString`, plus `dehydrate`/`rehydrate`: snapshot the resource cache, restore it on the client, and the first render shows data with no pending flash.
 - **Binary columnar transport** — `encodeTable`/`decodeTable`: a tiny versioned wire format with zero-copy numeric columns and a documented Arrow mapping; the seam where a real Arrow adapter plugs in.
 - **Surfaces** — `surface()` canvas bindings redrawn by graph invalidation, not per-point bindings.
-- **Codemods** (dev tooling) — `tools/codemod` transforms React hooks to filament primitives mechanically and flags the rest with debt markers.
+- **Codemods** (dev tooling) — `tools/codemod` transforms React hooks to ordito primitives mechanically and flags the rest with debt markers.
 
 ## What v0.2 adds
 
@@ -81,7 +81,7 @@ html`
 
 ## What v0.2 deliberately does *not* do yet
 
-SSR/resumability, the Arrow IPC adapter proper (`@filament/arrow`), React interop and codemods, and canvas/`surface` bindings. The runtime `html` path still re-renders whole (unkeyed) arrays — use `keyed` for lists that change.
+SSR/resumability, the Arrow IPC adapter proper (`@ordito/arrow`), React interop and codemods, and canvas/`surface` bindings. The runtime `html` path still re-renders whole (unkeyed) arrays — use `keyed` for lists that change.
 
 ## Development
 

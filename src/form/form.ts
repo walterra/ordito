@@ -1,5 +1,5 @@
 /**
- * filament/form — schema-native forms on the kernel reactive graph.
+ * ordito/form — schema-native forms on the kernel reactive graph.
  *
  * Every field owns a writable {@link Signal} (two-way binding target), a
  * ranked error channel (client > async > server), `touched`/`dirty`

@@ -1,5 +1,5 @@
 /**
- * filament dom — keyed list rendering with true reconciliation.
+ * ordito dom — keyed list rendering with true reconciliation.
  *
  * {@link keyed} renders a list whose items have stable identities. On every
  * change, the list is diffed by key: surviving items keep the exact same DOM
@@ -52,7 +52,7 @@ function isReactiveSource(
  * TemplateResult's nodes are adopted and then MOVED (not recreated) as the
  * list changes — item identity, DOM state (focus, input values), and live
  * bindings survive reorder/insert/delete. Removed items' TemplateResults are
- * disposed. Duplicate keys in one list throw `Error("filament: duplicate
+ * disposed. Duplicate keys in one list throw `Error("ordito: duplicate
  * key ...")`. Returns a TemplateResult usable anywhere `html` accepts one
  * (text slot); disposing it stops the source effect and disposes every
  * surviving item template.
@@ -86,7 +86,7 @@ export function keyed<T>(
         for (const item of list) {
           const k = options.key(item);
           if (keys.has(k)) {
-            throw new Error(`filament: duplicate key ${String(k)} in keyed list`);
+            throw new Error(`ordito: duplicate key ${String(k)} in keyed list`);
           }
           keys.add(k);
         }

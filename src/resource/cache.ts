@@ -1,5 +1,5 @@
 /**
- * filament resource cache — the keyed entry registry shared by resource()
+ * ordito resource cache — the keyed entry registry shared by resource()
  * and mutation(). Internal plumbing: not part of the stable public API,
  * but exported so resource.ts / mutation.ts (and tests) can share it.
  */

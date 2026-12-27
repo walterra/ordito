@@ -146,7 +146,7 @@ test("duplicate keys within one list throw", () => {
   const env = setup();
   assert.throws(
     () => keyed([item("a"), item("a")], keyOf, renderItem),
-    /filament: duplicate key a/,
+    /ordito: duplicate key a/,
   );
   // The failed construction leaves nothing mounted.
   assert.equal(env.host.children.length, 0);

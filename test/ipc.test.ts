@@ -1,5 +1,5 @@
 /**
- * filament IPC wire-format tests: round-trip fidelity for every type tag,
+ * ordito IPC wire-format tests: round-trip fidelity for every type tag,
  * zero-copy decode, utf8 fidelity, error handling for corrupt/corrupt-ish
  * buffers, and a 100k-row performance sanity check.
  */

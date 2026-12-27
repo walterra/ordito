@@ -1,5 +1,5 @@
 /**
- * filament — one reactive graph from server cache to pixel.
+ * ordito — one reactive graph from server cache to pixel.
  *
  * Kernel: versioned signals, pull-based computed, batched effects, scopes.
  * Resource: keyed async state with SWR semantics; mutations as transactions.

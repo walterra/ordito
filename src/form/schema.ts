@@ -1,5 +1,5 @@
 /**
- * filament/form — a minimal, typed schema builder (no zod).
+ * ordito/form — a minimal, typed schema builder (no zod).
  *
  * Schemas are immutable: every builder method (`min`, `email`, `refine`, …)
  * returns a fresh instance, so derived schemas never share mutable state

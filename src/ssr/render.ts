@@ -1,5 +1,5 @@
 /**
- * filament ssr — server-side serialization of rendered templates.
+ * ordito ssr — server-side serialization of rendered templates.
  *
  * {@link renderToString} turns a {@link TemplateResult}'s fragment into an
  * HTML string. It makes no assumptions about script execution: event

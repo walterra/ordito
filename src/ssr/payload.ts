@@ -1,5 +1,5 @@
 /**
- * filament ssr — resource-cache dehydration/rehydration (state resumability).
+ * ordito ssr — resource-cache dehydration/rehydration (state resumability).
  *
  * This is STATE resumability only: {@link dehydrate} snapshots the resource
  * cache to a JSON string on the server, and {@link rehydrate} restores it on
@@ -24,7 +24,7 @@ import { restoreEntry, snapshotEntries } from "../resource/cache.ts";
 import type { ResourceStatus } from "../resource/resource.ts";
 
 /** Wire format tag, so foreign JSON is rejected with a clear error. */
-const FORMAT = "filament-ssr";
+const FORMAT = "ordito-ssr";
 /** Payload schema version. */
 const VERSION = 1;
 
@@ -92,13 +92,13 @@ export function dehydrate(): string {
     return JSON.stringify(payload);
   } catch {
     throw new Error(
-      "filament: cannot dehydrate resource cache — a resource holds non-JSON-serializable data",
+      "ordito: cannot dehydrate resource cache — a resource holds non-JSON-serializable data",
     );
   }
 }
 
 function malformed(reason: string): Error {
-  return new Error(`filament: malformed SSR payload — ${reason}`);
+  return new Error(`ordito: malformed SSR payload — ${reason}`);
 }
 
 /**

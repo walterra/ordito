@@ -1,5 +1,5 @@
 /**
- * filament mutation — an imperative async action wired into the reactive
+ * ordito mutation — an imperative async action wired into the reactive
  * graph: a tracked `pending` read, and SWR revalidation of resources on
  * success.
  */

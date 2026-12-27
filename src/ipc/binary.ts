@@ -1,5 +1,5 @@
 /**
- * filament IPC — a tiny, versioned, zero-copy binary wire format for
+ * ordito IPC — a tiny, versioned, zero-copy binary wire format for
  * columnar {@link Table}s.
  *
  * This is the Arrow-shaped transport from the design plan: fixed-width
@@ -34,7 +34,7 @@
  *
  * | tag | type          | payload                                                                 |
  * |-----|---------------|-------------------------------------------------------------------------|
- * | 0   | float64       | n * 8 bytes: native `Float64Array` byte order (little-endian on every platform filament targets) |
+ * | 0   | float64       | n * 8 bytes: native `Float64Array` byte order (little-endian on every platform ordito targets) |
  * | 1   | int32         | n * 4 bytes: native `Int32Array` byte order                             |
  * | 2   | float32       | n * 4 bytes: native `Float32Array` byte order                           |
  * | 3   | utf8          | per value: u32 UTF-8 byte length (`0xFFFFFFFF` = null) + that many bytes |
@@ -101,7 +101,7 @@ export interface EncodeOptions {
 type ColumnKind = "float64" | "int32" | "float32" | "utf8" | "bool";
 
 function fail(message: string): never {
-  throw new Error(`filament: ${message}`);
+  throw new Error(`ordito: ${message}`);
 }
 
 function align8(offset: number): number {
@@ -174,7 +174,7 @@ interface ColumnPlan {
 }
 
 /**
- * Serialize a Table to a single "filament IPC" ArrayBuffer.
+ * Serialize a Table to a single "ordito IPC" ArrayBuffer.
  * See the module JSDoc for the exact wire format.
  *
  * @throws if any column is mixed-type, holds unsupported values, or its
@@ -182,7 +182,7 @@ interface ColumnPlan {
  */
 export function encodeTable(t: Table, options?: EncodeOptions): ArrayBuffer {
   if (t === null || typeof t !== "object") {
-    throw new TypeError("filament: encodeTable() requires a Table");
+    throw new TypeError("ordito: encodeTable() requires a Table");
   }
   const float32Names = new Set(options?.float32 ?? []);
   const names = t.columnNames;
@@ -341,7 +341,7 @@ function makeDecodedTable(
         const col = byName.get(name);
         if (col === undefined) {
           throw new Error(
-            `filament: unknown column "${name}" (table has: ${
+            `ordito: unknown column "${name}" (table has: ${
               columns.map((c) => c.name).join(", ") || "none"
             })`,
           );
@@ -370,16 +370,16 @@ function makeDecodedTable(
         const stop = end === undefined ? rowCountInner : end;
         if (!Number.isInteger(start) || start < 0) {
           throw new RangeError(
-            `filament: slice start must be a non-negative integer (got ${start})`,
+            `ordito: slice start must be a non-negative integer (got ${start})`,
           );
         }
         if (!Number.isInteger(stop) || stop < 0 || stop > rowCountInner) {
           throw new RangeError(
-            `filament: slice end must be an integer in 0..${rowCountInner} (got ${stop})`,
+            `ordito: slice end must be an integer in 0..${rowCountInner} (got ${stop})`,
           );
         }
         if (start > stop) {
-          throw new RangeError(`filament: slice start (${start}) must not exceed end (${stop})`);
+          throw new RangeError(`ordito: slice start (${start}) must not exceed end (${stop})`);
         }
         if (start === 0 && stop === rowCountInner) return self;
         return build(
@@ -415,7 +415,7 @@ function makeDecodedTable(
 }
 
 /**
- * Decode a "filament IPC" buffer WITHOUT copying numeric columns: the
+ * Decode a "ordito IPC" buffer WITHOUT copying numeric columns: the
  * returned Table's float64/int32/float32 column values are typed-array
  * views into the given `buffer` (their `.buffer` IS the buffer). utf8 and
  * bool columns decode to fresh JS arrays (strings/booleans are not
@@ -426,7 +426,7 @@ function makeDecodedTable(
  */
 export function decodeTable(buffer: ArrayBuffer): Table {
   if (!(buffer instanceof ArrayBuffer)) {
-    throw new TypeError("filament: decodeTable() requires an ArrayBuffer");
+    throw new TypeError("ordito: decodeTable() requires an ArrayBuffer");
   }
   const byteLength = buffer.byteLength;
   const view = new DataView(buffer);
@@ -437,7 +437,7 @@ export function decodeTable(buffer: ArrayBuffer): Table {
   }
   for (let i = 0; i < MAGIC.length; i++) {
     if (bytes2[i] !== MAGIC[i]) {
-      fail("bad magic: not a filament IPC buffer (expected \"FILM\")");
+      fail("bad magic: not a ordito IPC buffer (expected \"FILM\")");
     }
   }
   const version = view.getUint16(4, true);

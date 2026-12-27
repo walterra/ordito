@@ -1,5 +1,5 @@
 /**
- * filament dom — component construction and mounting.
+ * ordito dom — component construction and mounting.
  *
  * `mount` adopts a template's rendered nodes into a live element and hands
  * back the template's disposer, so callers get one handle for teardown.
@@ -9,7 +9,7 @@ import type { TemplateResult } from "./template.ts";
 /**
  * Identity wrapper that makes component declarations read like components:
  * `const Counter = component(() => html`<p>0</p>`);`
- * It adds no behavior — filament has no component instances, only templates
+ * It adds no behavior — ordito has no component instances, only templates
  * whose bindings live in a kernel scope.
  */
 export function component(fn: () => TemplateResult): () => TemplateResult {

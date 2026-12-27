@@ -1,5 +1,5 @@
 /**
- * filament dom — the `html` tagged-template runtime.
+ * ordito dom — the `html` tagged-template runtime.
  *
  * The static skeleton of each template literal is parsed once and cached in a
  * WeakMap keyed by the strings array identity; every invocation clones it and
@@ -131,13 +131,13 @@ function collectSlots(root: Node): { attrs: AttrSlot[]; texts: TextSlot[] } {
       const element = node as Element;
       if (element.tagName.includes(SENTINEL)) {
         throw new Error(
-          "filament: interpolating a tag/element is not supported in v0.1",
+          "ordito: interpolating a tag/element is not supported in v0.1",
         );
       }
       for (const name of element.getAttributeNames()) {
         if (name.includes(SENTINEL)) {
           throw new Error(
-            "filament: interpolating an attribute name is not supported in v0.1",
+            "ordito: interpolating an attribute name is not supported in v0.1",
           );
         }
         const value = element.getAttribute(name);
@@ -148,7 +148,7 @@ function collectSlots(root: Node): { attrs: AttrSlot[]; texts: TextSlot[] } {
           element.removeAttribute(name);
         } else if (value.includes(SENTINEL)) {
           throw new Error(
-            `filament: only whole-attribute interpolations are supported (got a partial one in "${name}")`,
+            `ordito: only whole-attribute interpolations are supported (got a partial one in "${name}")`,
           );
         }
       }
@@ -169,7 +169,7 @@ function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
   const writer = (source as { set?: unknown }).set;
   if (typeof writer !== "function") {
     throw new Error(
-      "filament: two-way bindings on input/textarea require a writable signal, not a computed",
+      "ordito: two-way bindings on input/textarea require a writable signal, not a computed",
     );
   }
   const set = writer as (value: string) => void;
@@ -273,7 +273,7 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
   if (typeof value === "function") {
     if (name.length <= 2 || !name.startsWith("on")) {
       throw new Error(
-        `filament: plain functions are only supported as event listeners on on* attributes (got "${name}")`,
+        `ordito: plain functions are only supported as event listeners on on* attributes (got "${name}")`,
       );
     }
     const fn = value as () => void;
@@ -289,7 +289,7 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
   }
   if (isTemplateResult(value) || Array.isArray(value)) {
     throw new Error(
-      "filament: templates and lists are only supported in text position, not as attribute values",
+      "ordito: templates and lists are only supported in text position, not as attribute values",
     );
   }
   if (value === undefined || value === null) {
@@ -316,7 +316,7 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
   }
   if (typeof value === "function") {
     throw new Error(
-      "filament: plain functions are only valid as event listeners on on* attributes, not as text content",
+      "ordito: plain functions are only valid as event listeners on on* attributes, not as text content",
     );
   }
   if (isTemplateResult(value)) {

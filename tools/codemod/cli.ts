@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * tools/codemod/cli.ts — thin CLI wrapper for the React → filament transform.
+ * tools/codemod/cli.ts — thin CLI wrapper for the React → ordito transform.
  *
  * Usage: node tools/codemod/cli.ts <file> [--write]
  *

@@ -1,5 +1,5 @@
 /**
- * filament data — the data plane: columnar tables as versioned handles.
+ * ordito data — the data plane: columnar tables as versioned handles.
  *
  * Tables are the "Arrow-shaped" primitive the DOM tracks by handle +
  * version: data lives OUTSIDE the DOM. Two v0.2 caveats, both by design:
@@ -101,7 +101,7 @@ interface ColumnStore {
 }
 
 function rangeError(message: string): RangeError {
-  return new RangeError(`filament: ${message}`);
+  return new RangeError(`ordito: ${message}`);
 }
 
 /** Build a Table over pre-resolved column stores. Internal. */
@@ -118,7 +118,7 @@ function makeTable(stores: ColumnStore[], rowCount: number): Table {
       const store = byName.get(name);
       if (store === undefined) {
         throw new Error(
-          `filament: unknown column "${name}" (table has: ${names.join(", ") || "none"})`,
+          `ordito: unknown column "${name}" (table has: ${names.join(", ") || "none"})`,
         );
       }
       store.view ??= {
@@ -182,24 +182,24 @@ export function table(
   rowCount?: number,
 ): Table {
   if (columns === null || typeof columns !== "object") {
-    throw new TypeError("filament: table() requires a columns record");
+    throw new TypeError("ordito: table() requires a columns record");
   }
   const names = Object.keys(columns);
   if (rowCount !== undefined && (!Number.isInteger(rowCount) || rowCount < 0)) {
     throw rangeError(`rowCount must be a non-negative integer (got ${rowCount})`);
   }
   if (names.length === 0 && rowCount === undefined) {
-    throw new Error("filament: table() with no columns requires an explicit rowCount");
+    throw new Error("ordito: table() with no columns requires an explicit rowCount");
   }
   const expected = rowCount ?? columns[names[0]!]!.length;
   const stores: ColumnStore[] = names.map((name) => {
     const base = columns[name]!;
     if (!Array.isArray(base)) {
-      throw new TypeError(`filament: column "${name}" must be an array`);
+      throw new TypeError(`ordito: column "${name}" must be an array`);
     }
     if (base.length !== expected) {
       throw new Error(
-        `filament: ragged table — column "${name}" has ${base.length} rows, expected ${expected}`,
+        `ordito: ragged table — column "${name}" has ${base.length} rows, expected ${expected}`,
       );
     }
     return {

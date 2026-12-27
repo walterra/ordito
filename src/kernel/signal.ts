@@ -1,5 +1,5 @@
 /**
- * filament kernel — the reactive graph.
+ * ordito kernel — the reactive graph.
  *
  * Nodes carry a monotonic `version` stamp. Reads are tracked by the active
  * {@link Collector}; derivations are pull-based (memoized, recomputed only
@@ -115,7 +115,7 @@ export function computed<T>(fn: () => T): Computed<T> {
 
   const refresh = (): T => {
     if (computing) {
-      throw new Error("filament: circular dependency detected in computed()");
+      throw new Error("ordito: circular dependency detected in computed()");
     }
     if (dirty || !hasValue) {
       const self: Collector = {

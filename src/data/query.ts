@@ -1,5 +1,5 @@
 /**
- * filament data — lazy query plans over tables, executed by a first-party
+ * ordito data — lazy query plans over tables, executed by a first-party
  * columnar engine.
  *
  * Plans compose lazily: every combinator returns a NEW immutable Query and
@@ -172,7 +172,7 @@ function applyRowwise(rows: Row[], steps: readonly Step[]): Row[] {
  */
 export function query<T extends Record<string, unknown>>(source: Table): Query<T> {
   if (source === null || typeof source !== "object") {
-    throw new TypeError("filament: query() requires a Table");
+    throw new TypeError("ordito: query() requires a Table");
   }
   /** Borrowed columns, resolved once from the source handle. */
   const columns = source.columnNames;
@@ -272,7 +272,7 @@ export function query<T extends Record<string, unknown>>(source: Table): Query<T
     const check = (name: string, what: string): void => {
       if (!shape.includes(name)) {
         throw new Error(
-          `filament: ${what} — unknown column "${name}" (plan has: ${shape.join(", ") || "none"})`,
+          `ordito: ${what} — unknown column "${name}" (plan has: ${shape.join(", ") || "none"})`,
         );
       }
     };
@@ -292,11 +292,11 @@ export function query<T extends Record<string, unknown>>(source: Table): Query<T
       },
       select(...names: string[]) {
         if (names.length === 0) {
-          throw new Error("filament: select() requires at least one column name");
+          throw new Error("ordito: select() requires at least one column name");
         }
         for (const name of names) check(name, `select("${name}")`);
         if (new Set(names).size !== names.length) {
-          throw new Error("filament: select() received duplicate column names");
+          throw new Error("ordito: select() received duplicate column names");
         }
         return derive({ kind: "select", names: [...names] }, [...names]);
       },
@@ -304,7 +304,7 @@ export function query<T extends Record<string, unknown>>(source: Table): Query<T
         check(key, `orderBy("${key}")`);
         if (direction !== "asc" && direction !== "desc") {
           throw new Error(
-            `filament: orderBy direction must be "asc" or "desc" (got ${String(direction)})`,
+            `ordito: orderBy direction must be "asc" or "desc" (got ${String(direction)})`,
           );
         }
         return derive({ kind: "sort", key, direction }, shape);
@@ -312,7 +312,7 @@ export function query<T extends Record<string, unknown>>(source: Table): Query<T
       limit(n: number) {
         if (!Number.isInteger(n) || n < 0) {
           throw new RangeError(
-            `filament: limit() requires a non-negative integer (got ${String(n)})`,
+            `ordito: limit() requires a non-negative integer (got ${String(n)})`,
           );
         }
         return derive({ kind: "limit", n }, shape);
@@ -328,12 +328,12 @@ export function query<T extends Record<string, unknown>>(source: Table): Query<T
       window(start: number, end?: number): Table {
         if (!Number.isInteger(start) || start < 0) {
           throw new RangeError(
-            `filament: window start must be a non-negative integer (got ${String(start)})`,
+            `ordito: window start must be a non-negative integer (got ${String(start)})`,
           );
         }
         if (end !== undefined && (!Number.isInteger(end) || end < start)) {
           throw new RangeError(
-            `filament: window end must be an integer > start (got ${String(end)})`,
+            `ordito: window end must be an integer > start (got ${String(end)})`,
           );
         }
         return tableFromRows(

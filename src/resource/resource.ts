@@ -1,5 +1,5 @@
 /**
- * filament resource — a keyed async data primitive with SWR semantics.
+ * ordito resource — a keyed async data primitive with SWR semantics.
  *
  * A resource() call registers a cache entry (see cache.ts) and returns a
  * kernel-tracked read of its state. Effects that read a resource re-run

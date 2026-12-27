@@ -53,8 +53,8 @@ test("text binding updates when the signal changes", () => {
   const result = html`<p>hello ${name}!</p>`;
   mount(result, env.host);
   assert.equal(env.host.textContent, "hello world!");
-  batch(() => name.set("filament"));
-  assert.equal(env.host.textContent, "hello filament!");
+  batch(() => name.set("ordito"));
+  assert.equal(env.host.textContent, "hello ordito!");
 });
 
 test("attribute binding sets and removes on falsy values", () => {

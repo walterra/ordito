@@ -63,10 +63,10 @@ test("compile() output matches html: structure and reactive updates", () => {
 
   batch(() => {
     cls.set("btn");
-    name.set("filament");
+    name.set("ordito");
   });
   assert.equal(hostA.innerHTML, hostB.innerHTML);
-  assert.equal(hostA.innerHTML, `<div class="btn">hello filament!</div>`);
+  assert.equal(hostA.innerHTML, `<div class="btn">hello ordito!</div>`);
 
   batch(() => {
     cls.set(null as unknown as string);
@@ -96,8 +96,8 @@ test("text binding updates when the signal changes", () => {
   const result = compile(`<p>hello ${S}0${S}!</p>`)([name]);
   mount(result, env.host);
   assert.equal(env.host.textContent, "hello world!");
-  batch(() => name.set("filament"));
-  assert.equal(env.host.textContent, "hello filament!");
+  batch(() => name.set("ordito"));
+  assert.equal(env.host.textContent, "hello ordito!");
 });
 
 test("attribute binding sets and removes on falsy values", () => {

@@ -1,5 +1,5 @@
 /**
- * filament dom — canvas surface bindings.
+ * ordito dom — canvas surface bindings.
  *
  * A surface connects one reactive source (a Signal, a Computed, or a plain
  * value) to a canvas: the drawing function lives in a single kernel effect,
@@ -77,7 +77,7 @@ export function surface<T>(
       : element.getContext("2d");
   if (raw === null || raw === undefined) {
     throw new Error(
-      "filament: surface requires a 2d canvas context (hosts without canvas — jsdom — must supply opts.ctxFactory)",
+      "ordito: surface requires a 2d canvas context (hosts without canvas — jsdom — must supply opts.ctxFactory)",
     );
   }
   const ctx = raw as CanvasRenderingContext2D;

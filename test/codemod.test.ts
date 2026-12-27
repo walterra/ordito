@@ -31,7 +31,7 @@ export function Counter() {
 `,
     "Counter.tsx",
   );
-  assert.match(code, /import \{ signal \} from "filament";/);
+  assert.match(code, /import \{ signal \} from "@ordito\/core";/);
   assert.match(code, /const count = signal\(0\);/);
   assert.match(code, /onClick=\{\(\) => count\.set\(count\(\) \+ 1\)\}/);
   assert.match(code, />\{count\(\)\}/);
@@ -71,7 +71,7 @@ const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items]);
 `,
     "memo.tsx",
   );
-  assert.match(code, /import \{ computed \} from "filament";/);
+  assert.match(code, /import \{ computed \} from "@ordito\/core";/);
   assert.match(
     code,
     /const total = computed\(\(\) => items\.reduce\(\(a, b\) => a \+ b, 0\)\);/,
@@ -121,10 +121,10 @@ useEffect(() => {
 `,
     "effect.tsx",
   );
-  assert.match(code, /import \{ effect \} from "filament";/);
+  assert.match(code, /import \{ effect \} from "@ordito\/core";/);
   assert.match(code, /effect\(\(\) => \{/);
   assert.doesNotMatch(code, /\[id\]/);
-  assert.match(code, /\/\/ filament-debt: useEffect deps dropped/);
+  assert.match(code, /\/\/ ordito-debt: useEffect deps dropped/);
   assert.equal(debts.length, 1);
   assert.match(debts[0]!, /: useEffect deps dropped/);
   expectParses(code);
@@ -157,7 +157,7 @@ const theme = useContext(ThemeCtx);
     "ctx.tsx",
   );
   assert.match(code, /const theme = ThemeCtx\.get\(\);/);
-  assert.match(code, /\/\/ filament-debt: context bridging is manual/);
+  assert.match(code, /\/\/ ordito-debt: context bridging is manual/);
   assert.equal(debts.length, 1);
   assert.match(debts[0]!, /context bridging is manual/);
   expectParses(code);
@@ -212,7 +212,7 @@ export function Dashboard() {
 `;
   const { code, debts } = transformSource(source, "Dashboard.tsx");
   // imports rewritten, useReducer kept with a debt
-  assert.match(code, /import \{ signal, computed, effect \} from "filament";/);
+  assert.match(code, /import \{ signal, computed, effect \} from "@ordito\/core";/);
   assert.match(code, /import \{ useReducer \} from "react";/);
   // signals + renames
   assert.match(code, /const query = signal\(""\);/);
@@ -230,8 +230,8 @@ export function Dashboard() {
   assert.match(debts.join("\n"), /useReducer left untouched/);
   assert.match(debts.join("\n"), /unhandled react import\(s\) useReducer/);
   // debt comments in code
-  assert.match(code, /\/\/ filament-debt: useEffect deps dropped/);
-  assert.match(code, /\/\/ filament-debt: context bridging/);
+  assert.match(code, /\/\/ ordito-debt: useEffect deps dropped/);
+  assert.match(code, /\/\/ ordito-debt: context bridging/);
   expectParses(code);
 });
 

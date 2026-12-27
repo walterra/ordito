@@ -156,7 +156,7 @@ test("payload: malformed payloads throw a clear error and restore nothing", () =
   setup();
   clearResourceCache();
 
-  assert.throws(() => rehydrate("not json"), /filament: malformed SSR payload/);
+  assert.throws(() => rehydrate("not json"), /ordito: malformed SSR payload/);
   assert.throws(
     () => rehydrate(JSON.stringify({ entries: [] })),
     /malformed SSR payload/,
@@ -165,7 +165,7 @@ test("payload: malformed payloads throw a clear error and restore nothing", () =
     () =>
       rehydrate(
         JSON.stringify({
-          format: "filament-ssr",
+          format: "ordito-ssr",
           version: 1,
           entries: [{ key: "k", status: "bogus", updatedAt: 1 }],
         }),
@@ -176,7 +176,7 @@ test("payload: malformed payloads throw a clear error and restore nothing", () =
     () =>
       rehydrate(
         JSON.stringify({
-          format: "filament-ssr",
+          format: "ordito-ssr",
           version: 1,
           entries: [{ key: "", status: "fresh", updatedAt: 1 }],
         }),

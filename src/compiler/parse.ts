@@ -1,5 +1,5 @@
 /**
- * filament compiler — a minimal HTML parser for template markup.
+ * ordito compiler — a minimal HTML parser for template markup.
  *
  * Pure string processing: no DOM, no DOMParser. The output is a program IR
  * that {@link compile.ts} instantiates into DOM nodes.
@@ -81,7 +81,7 @@ function pushTextPiece(target: Program, piece: string): void {
   if (piece.length === 0) return;
   if (piece.includes(SENTINEL)) {
     throw new Error(
-      "filament: malformed interpolation marker in text (unpaired \\uE000)",
+      "ordito: malformed interpolation marker in text (unpaired \\uE000)",
     );
   }
   target.push({ kind: "text", text: piece });
@@ -92,7 +92,7 @@ function checkAttrValue(name: string, tag: string, value: string): void {
   if (SENTINEL_FULL_RE.test(value)) return;
   if (value.includes(SENTINEL)) {
     throw new Error(
-      `filament: only whole-attribute interpolations are supported (got a partial one in "${name}" of <${tag}>)`,
+      `ordito: only whole-attribute interpolations are supported (got a partial one in "${name}" of <${tag}>)`,
     );
   }
 }
@@ -133,7 +133,7 @@ export function parseMarkup(markup: string): Program {
 
     if (next === SENTINEL) {
       throw new Error(
-        "filament: interpolating a tag/element is not supported in v0.2",
+        "ordito: interpolating a tag/element is not supported in v0.2",
       );
     }
 
@@ -145,20 +145,20 @@ export function parseMarkup(markup: string): Program {
         j += 1;
       }
       if (name.length === 0) {
-        throw new Error("filament: expected a tag name after '</'");
+        throw new Error("ordito: expected a tag name after '</'");
       }
       j = skipSpace(j);
       if (at(j) !== ">") {
-        throw new Error(`filament: malformed closing tag </${name}>`);
+        throw new Error(`ordito: malformed closing tag </${name}>`);
       }
       flushText(); // text before </tag> belongs to the element being closed
       const top = stack[stack.length - 1];
       if (top === undefined) {
-        throw new Error(`filament: stray closing tag </${name}> (no matching open tag)`);
+        throw new Error(`ordito: stray closing tag </${name}> (no matching open tag)`);
       }
       if (top.tag !== name) {
         throw new Error(
-          `filament: mismatched closing tag </${name}> (open tag is <${top.tag}>)`,
+          `ordito: mismatched closing tag </${name}> (open tag is <${top.tag}>)`,
         );
       }
       stack.pop();
@@ -168,11 +168,11 @@ export function parseMarkup(markup: string): Program {
     if (!/[A-Za-z]/.test(next)) {
       if (next === "!" || next === "?") {
         throw new Error(
-          "filament: comments and doctypes are not supported in v0.2 (provide well-formed markup)",
+          "ordito: comments and doctypes are not supported in v0.2 (provide well-formed markup)",
         );
       }
       throw new Error(
-        `filament: invalid markup at position ${lt} (expected a tag name after '<')`,
+        `ordito: invalid markup at position ${lt} (expected a tag name after '<')`,
       );
     }
 
@@ -215,11 +215,11 @@ export function parseMarkup(markup: string): Program {
       }
       if (name.includes(SENTINEL)) {
         throw new Error(
-          "filament: interpolating an attribute name is not supported in v0.2",
+          "ordito: interpolating an attribute name is not supported in v0.2",
         );
       }
       if (name.length === 0) {
-        throw new Error(`filament: invalid attribute in <${tag}> at position ${j}`);
+        throw new Error(`ordito: invalid attribute in <${tag}> at position ${j}`);
       }
 
       // Optional value: quoted, unquoted, or a boolean attribute ("").
@@ -237,7 +237,7 @@ export function parseMarkup(markup: string): Program {
           }
           if (j >= markup.length) {
             throw new Error(
-              `filament: unterminated attribute value for "${name}" in <${tag}>`,
+              `ordito: unterminated attribute value for "${name}" in <${tag}>`,
             );
           }
           j += 1;
@@ -255,7 +255,7 @@ export function parseMarkup(markup: string): Program {
 
     if (!closed) {
       throw new Error(
-        `filament: unexpected end of markup inside <${tag}> (missing '>')`,
+        `ordito: unexpected end of markup inside <${tag}> (missing '>')`,
       );
     }
 
@@ -282,7 +282,7 @@ export function parseMarkup(markup: string): Program {
   const unclosed = stack[0];
   if (unclosed !== undefined) {
     throw new Error(
-      `filament: unclosed tag <${unclosed.tag}> at end of markup`,
+      `ordito: unclosed tag <${unclosed.tag}> at end of markup`,
     );
   }
   return root;

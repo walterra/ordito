@@ -1,5 +1,5 @@
 /**
- * tools/codemod/transform.ts — a mechanical React → filament source transform.
+ * tools/codemod/transform.ts — a mechanical React → ordito source transform.
  *
  * Parses the input with the TypeScript compiler API (dev tooling only —
  * `src/` stays dependency-free) and applies precise string surgery on the
@@ -8,7 +8,7 @@
  * - `useState` → `signal` (setter calls become `.set()` / `.update()`, reads
  *   become `x()`; shadowed or property-position names are left alone).
  * - `useMemo(fn, deps)` → `computed(fn)` (deps dropped — derivations are
- *   pull-based in filament).
+ *   pull-based in ordito).
  * - `useCallback(fn, deps)` → `fn` (identity is free).
  * - `React.memo(Comp)` / `forwardRef(Comp)` → `Comp`.
  * - `useEffect(fn, deps)` → `effect(fn)`; a debt entry is recorded whenever a
@@ -21,7 +21,7 @@
  * (`"line: message"`), including class components, useReducer, useRef,
  * useLayoutEffect, unrecognized `use*` hooks, render props, leftover `React.*`
  * references, and unhandled names in `react` imports. HOCs are not detected
- * (no syntactic marker); JSX itself is out of scope — filament renders with
+ * (no syntactic marker); JSX itself is out of scope — ordito renders with
  * `html` templates instead.
  *
  * The transform is idempotent: running it on its own output is a no-op.
@@ -40,10 +40,10 @@ export interface TransformResult {
 type ImportKind = "rename" | "drop" | "keep";
 
 /** React names the transform knows, mapped to their handling. */
-const REACT_MAP: Readonly<Record<string, { kind: ImportKind; filament?: string }>> = {
-  useState: { kind: "rename", filament: "signal" },
-  useMemo: { kind: "rename", filament: "computed" },
-  useEffect: { kind: "rename", filament: "effect" },
+const REACT_MAP: Readonly<Record<string, { kind: ImportKind; ordito?: string }>> = {
+  useState: { kind: "rename", ordito: "signal" },
+  useMemo: { kind: "rename", ordito: "computed" },
+  useEffect: { kind: "rename", ordito: "effect" },
   useCallback: { kind: "drop" },
   memo: { kind: "drop" },
   forwardRef: { kind: "drop" },
@@ -53,7 +53,7 @@ const REACT_MAP: Readonly<Record<string, { kind: ImportKind; filament?: string }
 const REACT_BASE_CLASSES = new Set(["Component", "PureComponent"]);
 
 const DEPS_DROPPED =
-  "useEffect deps dropped — filament effects are dep-free; check the body for React batching subtleties";
+  "useEffect deps dropped — ordito effects are dep-free; check the body for React batching subtleties";
 const DEPS_ABSENT = "useEffect with no deps array re-ran on every React render; verify the body";
 const CONTEXT_DEBT =
   "context bridging is manual: build the context as a signal and read it with .get()";
@@ -85,7 +85,7 @@ function lit(text: string): LiteralPart {
 }
 
 /**
- * Transforms React source into filament source. Mechanical and defensive:
+ * Transforms React source into ordito source. Mechanical and defensive:
  * patterns the transform cannot safely rewrite are left byte-for-byte intact
  * and reported in {@link TransformResult.debts} as `"line: message"`.
  */
@@ -126,7 +126,7 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
     return cur.parent ?? cur;
   }
 
-  /** Records a debt and inserts a `// filament-debt:` comment above the enclosing statement. */
+  /** Records a debt and inserts a `// ordito-debt:` comment above the enclosing statement. */
   function addDebtComment(node: ts.Node, message: string): void {
     addDebt(node, message);
     const start = topStatement(node).getStart(sf);
@@ -135,7 +135,7 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
     commentedLines.add(pos);
     const prefix = source.slice(pos, start);
     const indent = /^\s*$/.test(prefix) ? prefix : "";
-    edits.push({ start: pos, end: pos, parts: [lit(`${indent}// filament-debt: ${message}\n`)] });
+    edits.push({ start: pos, end: pos, parts: [lit(`${indent}// ordito-debt: ${message}\n`)] });
   }
 
   /** Records a debt with an inline (no comment) marker — for untouched code. */
@@ -188,7 +188,7 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
     return null;
   }
 
-  /** Replaces the callee text (`useState`, `React.useMemo`, …) with a filament name. */
+  /** Replaces the callee text (`useState`, `React.useMemo`, …) with a ordito name. */
   function renameCallee(call: ts.CallExpression, newName: string): void {
     edits.push({ start: call.expression.getStart(sf), end: call.expression.getEnd(), parts: [lit(newName)] });
   }
@@ -597,8 +597,8 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
         const original = el.propertyName?.text ?? el.name.text;
         const alias = el.propertyName ? ` as ${el.name.text}` : "";
         const entry = REACT_MAP[original];
-        if (entry?.kind === "rename" && entry.filament) {
-          renamed.push(entry.filament);
+        if (entry?.kind === "rename" && entry.ordito) {
+          renamed.push(entry.ordito);
         } else if (entry?.kind === "drop") {
           // call sites were rewritten; the binding can go
         } else {
@@ -615,12 +615,12 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
     }
     if (namespaceUsed) {
       // the original import must stay as-is (React.* references remain);
-      // renamed bindings still need their filament import on a new line
+      // renamed bindings still need their ordito import on a new line
       if (renamed.length > 0) {
         edits.push({
           start: stmt.getStart(sf),
           end: stmt.getStart(sf),
-          parts: [lit(`import ${typeKw}{ ${renamed.join(", ")} } from "filament";\n`)],
+          parts: [lit(`import ${typeKw}{ ${renamed.join(", ")} } from "@ordito/core";\n`)],
         });
       }
       continue;
@@ -630,7 +630,7 @@ export function transformSource(source: string, fileName = "input.tsx"): Transfo
       continue;
     }
     const parts: string[] = [];
-    if (renamed.length > 0) parts.push(`import ${typeKw}{ ${renamed.join(", ")} } from "filament";`);
+    if (renamed.length > 0) parts.push(`import ${typeKw}{ ${renamed.join(", ")} } from "@ordito/core";`);
     if (kept.length > 0) parts.push(`import ${typeKw}{ ${kept.join(", ")} } from "react";`);
     edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), parts: [lit(parts.join("\n"))] });
   }
