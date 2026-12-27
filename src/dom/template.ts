@@ -23,6 +23,10 @@
  * Adopt mode (internal, used by hydrate in src/ssr/hydrate.ts):
  * `renderForAdoption` arms a one-shot root so the next template invocation
  * binds onto existing server-rendered DOM instead of building fresh nodes.
+ * A keyed-list slot (`keyed()` result, src/dom/keyed.ts) is matched against
+ * the server's item nodes by their `data-okey` marker and adopted key by
+ * key; `renderForAdoptionOn` arms a per-item adoption target so an
+ * item's bindings are wired onto the adopted node itself.
  */
 import { getAsyncContext, runWithContext } from "../kernel/async-context.ts";
 import { effect } from "../kernel/effect.ts";
@@ -36,6 +40,20 @@ import {
 const ELEMENT = 1;
 const TEXT = 3;
 
+/**
+ * The stable-identity marker `keyed()` stamps onto each item's single-element
+ * root (`data-okey="<key>"`, src/dom/keyed.ts). `renderToString` serializes
+ * it into the SSR markup; the hydration adopt matcher reads it back to pair
+ * server item nodes with client keys. Single source of truth for the
+ * attribute name — keyed.ts imports it from here.
+ */
+export const KEY_ATTR = "data-okey";
+
+/** Is this DOM node a keyed-list item root stamped by `keyed()`? */
+export function isKeyedItemNode(node: Node): boolean {
+  return node.nodeType === ELEMENT && (node as Element).hasAttribute(KEY_ATTR);
+}
+
 /** Private-use sentinel wrapping each interpolation index in the markup. */
 const SENTINEL = "\uE000";
 const SENTINEL_RE = /\uE000(\d+)\uE000/g;
@@ -47,6 +65,15 @@ export interface TemplateResult {
   readonly fragment: DocumentFragment;
   /** Tear down every effect and listener this template created. Idempotent. */
   dispose(): void;
+  /**
+   * Hydration hook, set only by keyed-list results (`keyed()`, src/dom/keyed.ts).
+   * During `hydrate()`, a text slot carrying this result receives the
+   * server-rendered item nodes (the nodes carrying `data-okey`, in DOM order,
+   * already detached from the DOM); the hook seeds its entries from them so
+   * matching keys adopt the server nodes — same Node objects, bindings wired
+   * onto them — instead of re-rendering. Called at most once per result.
+   */
+  readonly adoptKeyed?: (nodes: readonly Node[]) => void;
 }
 
 /** A Signal or Computed: a zero-arg function carrying an untracked `peek`. */
@@ -357,6 +384,14 @@ function isListValue(values: readonly unknown[], index: number | undefined): boo
 let pendingAdoptRoot: Element | null = null;
 
 /**
+ * The element the next template invocation will adopt ONTO, or null.
+ * Unlike the root (a container matched by its children), the target is the
+ * node the skeleton's own first-level element matches against — used to
+ * wire an adopted keyed-list item's bindings onto the item's existing node.
+ */
+let pendingAdoptTarget: Element | null = null;
+
+/**
  * Internal: run `fn` with `root` armed as the adoption root. The FIRST
  * template invocation (html or a compile factory) made inside `fn` adopts
  * onto the existing DOM inside `root` instead of creating fresh nodes;
@@ -372,11 +407,54 @@ export function renderForAdoption<T>(root: Element, run: () => T): T {
   }
 }
 
+/**
+ * Internal: run `fn` with `target` armed as a per-element adoption target
+ * (src/dom/keyed.ts): the FIRST html invocation inside `fn` adopts onto
+ * `target` itself — the skeleton's first-level element is matched against
+ * the existing node and the result's fragment ends up holding THAT node,
+ * so bindings are wired onto the existing element. Later invocations render
+ * normally. Throws propagate to the caller untouched.
+ */
+export function renderForAdoptionOn<T>(target: Element, run: () => T): T {
+  pendingAdoptTarget = target;
+  try {
+    return run();
+  } finally {
+    pendingAdoptTarget = null;
+  }
+}
+
 /** Internal: take (and clear) the pending adoption root — one-shot. */
 export function takeAdoptRoot(): Element | null {
   const root = pendingAdoptRoot;
   pendingAdoptRoot = null;
   return root;
+}
+
+/** Internal: take (and clear) the pending adoption target — one-shot. */
+export function takeAdoptTarget(): Element | null {
+  const target = pendingAdoptTarget;
+  pendingAdoptTarget = null;
+  return target;
+}
+
+/**
+ * Internal: suspend any armed adoption root/target for the duration of `run`
+ * (keyed.ts wraps its item renders in this so a plain render never consumes
+ * the hydration state). Whatever was armed when pauseAdoption ran is re-armed
+ * when it returns; throws propagate untouched.
+ */
+export function pauseAdoption<T>(run: () => T): T {
+  const root = pendingAdoptRoot;
+  const target = pendingAdoptTarget;
+  pendingAdoptRoot = null;
+  pendingAdoptTarget = null;
+  try {
+    return run();
+  } finally {
+    pendingAdoptRoot = root;
+    pendingAdoptTarget = target;
+  }
 }
 
 /** Describe a node for a mismatch message. */
@@ -405,6 +483,7 @@ function adoptExisting(
   root: Element,
   slots: SlotSets,
   values: readonly unknown[],
+  target?: Element,
 ): SlotSets {
   const markerIndexes = new Map<Text, number>();
   for (const slot of slots.texts) markerIndexes.set(slot.marker, slot.index);
@@ -416,7 +495,11 @@ function adoptExisting(
 
   const matchChildren = (skelParent: Node, existParent: Element, path: string): void => {
     const skelKids = [...skelParent.childNodes];
-    const existKids = [...existParent.childNodes];
+    // Target mode (keyed-list items): at the fragment level the skeleton's
+    // top-level element matches against [target] itself, not existParent's
+    // children — the item's adopted node IS the target.
+    const ontoTarget = target !== undefined && skelParent === fragment;
+    const existKids: Node[] = ontoTarget ? [target] : [...existParent.childNodes];
     const fail: (reason: string) => never = (reason) => {
       throw new Error(`ordito: hydration mismatch at "${path}": ${reason}`);
     };
@@ -437,6 +520,8 @@ function adoptExisting(
         if (el.tagName !== s.tagName) {
           fail(`expected <${s.tagName.toLowerCase()}> but found <${el.tagName.toLowerCase()}>`);
         }
+        // (In target mode existKids is [target]; the checks below run against
+        // the existing node itself, wiring bindings onto it.)
         for (const name of s.getAttributeNames()) {
           const want = s.getAttribute(name);
           const got = el.getAttribute(name);
@@ -477,6 +562,29 @@ function adoptExisting(
         const index = markerIndexes.get(single);
         const value = index === undefined ? undefined : values[index];
         if (isTemplateResult(value)) {
+          if (value.adoptKeyed !== undefined) {
+            // Keyed-list slot: adopt the server's item nodes by key. The
+            // run of marked (data-okey) nodes starting here belongs to the
+            // list; hand it (detached) to the list's adoption hook, which
+            // seeds its entries so matching keys reuse the server nodes.
+            // Unmarked leftovers stay in the DOM and fail the normal
+            // structural match if they don't belong there.
+            let end = ei;
+            while (end < existKids.length) {
+              const candidate = existKids[end];
+              if (candidate === undefined || !isKeyedItemNode(candidate)) break;
+              end += 1;
+            }
+            const marked = existKids.slice(ei, end) as Node[];
+            for (const node of marked) existParent.removeChild(node);
+            value.adoptKeyed(marked);
+            ei = end;
+            const marker = document.createTextNode("");
+            existParent.insertBefore(marker, existKids[ei] ?? null);
+            adoptedTexts.push({ marker, index: index ?? 0 });
+            si = runEnd;
+            continue;
+          }
           // A nested template rendered its nodes here on the server; the
           // client-built fragment replaces them (its own bindings apply).
           const count = value.fragment.childNodes.length;
@@ -564,8 +672,17 @@ function adoptExisting(
     // fragment (the fresh skeleton nodes they replace are discarded).
     // Only the top-level call applies the deferred replacements.
     if (skelParent === fragment) {
-      for (const [s, el] of topReplacements.splice(0)) {
-        fragment.replaceChild(el, s);
+      if (target !== undefined) {
+        // Target mode: the adopted node already lives in the document; swap
+        // it into the throwaway fragment (the skeleton node is discarded).
+        for (const [s, el] of topReplacements.splice(0)) {
+          fragment.removeChild(s);
+          fragment.appendChild(el);
+        }
+      } else {
+        for (const [s, el] of topReplacements.splice(0)) {
+          fragment.replaceChild(el, s);
+        }
       }
     }
   };
@@ -633,10 +750,13 @@ export function html(
   strings: TemplateStringsArray,
   ...values: unknown[]
 ): TemplateResult {
-  // One-shot adoption root armed by renderForAdoption (src/ssr/hydrate.ts):
-  // only THIS invocation adopts onto existing DOM; every nested template
-  // value and list item renders normally.
+  // One-shot adoption state armed by renderForAdoption / renderForAdoptionOn
+  // (src/ssr/hydrate.ts, src/dom/keyed.ts): a root adopts onto existing DOM
+  // inside it; a target adopts ONTO the existing node itself. Only THIS
+  // invocation adopts; every nested template value and list item renders
+  // normally.
   const adoptRoot = takeAdoptRoot();
+  const adoptTarget = takeAdoptTarget();
   const scope = effectScope();
   try {
     return scope.run(() => {
@@ -644,6 +764,8 @@ export function html(
       let slots = collectSlots(fragment);
       if (adoptRoot !== null) {
         slots = adoptExisting(fragment, adoptRoot, slots, values);
+      } else if (adoptTarget !== null) {
+        slots = adoptExisting(fragment, adoptTarget, slots, values, adoptTarget);
       }
       const { attrs, texts } = slots;
       /** Nested TemplateResults owned by this one; disposed with it. */
