@@ -14,6 +14,10 @@
  *   interpolations (`class="a${x}b"`) throw.
  * - Interpolating tags or attribute names (`<${Tag}>`, `<div ${attrs}>`) is
  *   not supported and throws.
+ *
+ * Adopt mode (internal, used by hydrate in src/ssr/hydrate.ts):
+ * `renderForAdoption` arms a one-shot root so the next template invocation
+ * binds onto existing server-rendered DOM instead of building fresh nodes.
  */
 import { effect } from "../kernel/effect.ts";
 import { effectScope, type Scope } from "../kernel/scope.ts";
@@ -81,17 +85,23 @@ function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
 }
 
 /** One attribute interpolation site on a cloned skeleton. */
-interface AttrSlot {
+export interface AttrSlot {
   readonly element: Element;
   readonly name: string;
   readonly index: number;
 }
 
 /** One text interpolation site on a cloned skeleton. */
-interface TextSlot {
+export interface TextSlot {
   /** Empty text node standing in for the interpolation. */
   readonly marker: Text;
   readonly index: number;
+}
+
+/** Slots found on a skeleton, ready to be bound against `values`. */
+export interface SlotSets {
+  readonly attrs: AttrSlot[];
+  readonly texts: TextSlot[];
 }
 
 /**
@@ -255,6 +265,20 @@ function bindList(
   }
 }
 
+/**
+ * Internal: collect slots from a fresh skeleton `fragment` and align it onto
+ * the existing DOM inside `root`, returning the slot sets re-pointed at the
+ * adopted nodes (see {@link adoptExisting}). Shared by the html runtime and
+ * the compile factories so adopt mode behaves identically for both.
+ */
+export function prepareAdoption(
+  fragment: DocumentFragment,
+  values: readonly unknown[],
+  root: Element,
+): SlotSets {
+  return adoptExisting(fragment, root, collectSlots(fragment), values);
+}
+
 function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): void {
   const { element, name } = slot;
   const value = values[slot.index];
@@ -299,6 +323,241 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
   }
 }
 
+/**
+ * Is the value interpolated at `index` a list binding — a signal/computed
+ * whose current value is an array, or a plain array?
+ */
+function isListValue(values: readonly unknown[], index: number | undefined): boolean {
+  if (index === undefined) return false;
+  const value = values[index];
+  if (isReactive(value)) return Array.isArray(value.peek());
+  return Array.isArray(value);
+}
+
+// --- adopt mode (used by hydrate, src/ssr/hydrate.ts) ---
+
+/** The root the next template invocation will adopt into, or null. */
+let pendingAdoptRoot: Element | null = null;
+
+/**
+ * Internal: run `fn` with `root` armed as the adoption root. The FIRST
+ * template invocation (html or a compile factory) made inside `fn` adopts
+ * onto the existing DOM inside `root` instead of creating fresh nodes;
+ * every later invocation — nested template values, list items built by a
+ * computed — renders normally. Throws propagate to the caller untouched.
+ */
+export function renderForAdoption<T>(root: Element, run: () => T): T {
+  pendingAdoptRoot = root;
+  try {
+    return run();
+  } finally {
+    pendingAdoptRoot = null;
+  }
+}
+
+/** Internal: take (and clear) the pending adoption root — one-shot. */
+export function takeAdoptRoot(): Element | null {
+  const root = pendingAdoptRoot;
+  pendingAdoptRoot = null;
+  return root;
+}
+
+/** Describe a node for a mismatch message. */
+function describeNode(node: Node): string {
+  if (node.nodeType === ELEMENT) return `<${(node as Element).tagName.toLowerCase()}>`;
+  if (node.nodeType === TEXT) {
+    const text = (node.textContent ?? "").slice(0, 12);
+    return `text ${JSON.stringify(text)}`;
+  }
+  return `a ${node.nodeName.toLowerCase()} node`;
+}
+
+/**
+ * Internal: align the cloned skeleton `fragment` onto the existing DOM
+ * inside `root`, preserving node identity: template elements are replaced
+ * by the corresponding existing elements (the same Node objects), and
+ * text slots are re-pointed at existing text nodes or fresh markers
+ * (see the rules in src/ssr/hydrate.ts). The existing top-level nodes end
+ * up parented by `fragment`; hydrate() moves them back into `root`.
+ * Returns the slot sets re-pointed at the adopted nodes. Throws
+ * "ordito: hydration mismatch at ..." when the DOM does not match the
+ * template — there is never a silent re-render fallback.
+ */
+function adoptExisting(
+  fragment: DocumentFragment,
+  root: Element,
+  slots: SlotSets,
+  values: readonly unknown[],
+): SlotSets {
+  const markerIndexes = new Map<Text, number>();
+  for (const slot of slots.texts) markerIndexes.set(slot.marker, slot.index);
+
+  const adoptedAttrs: AttrSlot[] = [];
+  const adoptedTexts: TextSlot[] = [];
+  /** Top-level skeleton node -> its adopted replacement (applied last). */
+  const topReplacements: Array<[Node, Node]> = [];
+
+  const matchChildren = (skelParent: Node, existParent: Element, path: string): void => {
+    const skelKids = [...skelParent.childNodes];
+    const existKids = [...existParent.childNodes];
+    const fail: (reason: string) => never = (reason) => {
+      throw new Error(`ordito: hydration mismatch at "${path}": ${reason}`);
+    };
+
+    let si = 0;
+    let ei = 0;
+    while (si < skelKids.length) {
+      const s = skelKids[si] as Element;
+      if (s.nodeType === ELEMENT) {
+        const x = existKids[ei++];
+        if (x === undefined) {
+          fail(`expected ${describeNode(s)} but the DOM ran out of nodes`);
+        }
+        if (x.nodeType !== ELEMENT) {
+          fail(`expected ${describeNode(s)} but found ${describeNode(x)}`);
+        }
+        const el = x as Element;
+        if (el.tagName !== s.tagName) {
+          fail(`expected <${s.tagName.toLowerCase()}> but found <${el.tagName.toLowerCase()}>`);
+        }
+        for (const name of s.getAttributeNames()) {
+          const want = s.getAttribute(name);
+          const got = el.getAttribute(name);
+          if (got === null) {
+            fail(`expected attribute "${name}=${JSON.stringify(want)}" on <${s.tagName.toLowerCase()}> but the DOM has none`);
+          }
+          if (got !== want) {
+            fail(`attribute "${name}" on <${s.tagName.toLowerCase()}> is ${JSON.stringify(got)} in the DOM, the template expects ${JSON.stringify(want)}`);
+          }
+        }
+        adoptedAttrs.push(
+          ...slots.attrs
+            .filter((slot) => slot.element === s)
+            .map((slot) => ({ element: el, name: slot.name, index: slot.index })),
+        );
+        if (skelParent === fragment) {
+          // Defer the move until the whole match succeeds: a mid-tree
+          // mismatch must leave the original DOM (and root) intact.
+          topReplacements.push([s, el]);
+        }
+        matchChildren(s, el, `${path} > <${el.tagName.toLowerCase()}>`);
+        si += 1;
+        continue;
+      }
+
+      // A text run: consecutive text nodes (markers are empty ones).
+      let runEnd = si;
+      while (runEnd < skelKids.length && (skelKids[runEnd] as Node).nodeType === TEXT) runEnd += 1;
+      const run = skelKids.slice(si, runEnd);
+      const single = run.length === 1 ? (run[0] as Text) : null;
+      const isMarker = single !== null && markerIndexes.has(single);
+      const listSlot = isMarker && isListValue(values, markerIndexes.get(single));
+
+      if (isMarker && !listSlot) {
+        // Text-slot alignment rule: when the interpolation is the parent's
+        // only text content, bind straight onto the existing text node;
+        // otherwise insert an empty marker and rebuild the run.
+        const index = markerIndexes.get(single);
+        const value = index === undefined ? undefined : values[index];
+        if (isTemplateResult(value)) {
+          // A nested template rendered its nodes here on the server; the
+          // client-built fragment replaces them (its own bindings apply).
+          const count = value.fragment.childNodes.length;
+          if (ei + count > existKids.length) {
+            fail(`expected ${count} node(s) for the nested template but the DOM ran out of nodes`);
+          }
+          const ref = existKids[ei + count] ?? null;
+          for (let n = 0; n < count; n += 1) {
+            const old = existKids[ei + n] as Node;
+            existParent.removeChild(old);
+          }
+          ei += count;
+          const marker = document.createTextNode("");
+          existParent.insertBefore(marker, ref);
+          adoptedTexts.push({ marker, index: index ?? 0 });
+          si = runEnd;
+          continue;
+        }
+        const x = existKids[ei];
+        if (x !== undefined && x.nodeType === TEXT) {
+          ei += 1;
+          adoptedTexts.push({ marker: x as Text, index: markerIndexes.get(single) ?? 0 });
+          si = runEnd;
+          continue;
+        }
+        if (x !== undefined) {
+          fail(`expected text content for an interpolation but found ${describeNode(x)}`);
+        }
+        // The server rendered nothing here (e.g. an empty value): insert a
+        // fresh marker in its place.
+        const marker = document.createTextNode("");
+        existParent.insertBefore(marker, existKids[ei] ?? null);
+        adoptedTexts.push({ marker, index: markerIndexes.get(single) ?? 0 });
+        si = runEnd;
+        continue;
+      }
+
+      // Mixed (or list) run: the run is rebuilt — literal pieces become
+      // fresh text nodes, markers stay empty and are filled by the effects.
+      // A list slot consumes every remaining existing node (v0.1 lists have
+      // no keyed diffing, so list contents re-render from scratch). A run
+      // of pure literal text (no markers) stays as the DOM has it.
+      const removed: Node[] = [];
+      const hasMarker = run.some((node) => markerIndexes.has(node as Text));
+      if (listSlot) {
+        while (ei < existKids.length) removed.push(existKids[ei++] as Node);
+        if (runEnd < skelKids.length) {
+          fail("a list interpolation cannot have siblings after it");
+        }
+      } else if (!hasMarker) {
+        // Literal-only run: consume the existing text without touching it.
+        while (ei < existKids.length && (existKids[ei] as Node).nodeType === TEXT) {
+          ei += 1;
+        }
+      } else {
+        while (ei < existKids.length && (existKids[ei] as Node).nodeType === TEXT) {
+          removed.push(existKids[ei++] as Node);
+        }
+      }
+      if (removed.length > 0 || listSlot) {
+        for (const node of removed) existParent.removeChild(node);
+        const ref = existKids[ei] ?? null;
+        for (const node of run) {
+          existParent.insertBefore(node, ref);
+          // Markers keep their identity inside the rebuilt run.
+          if (markerIndexes.has(node as Text)) {
+            adoptedTexts.push({
+              marker: node as Text,
+              index: markerIndexes.get(node as Text) ?? 0,
+            });
+          }
+        }
+      }
+      si = runEnd;
+    }
+
+    if (ei < existKids.length) {
+      const leftover = existKids[ei] as Node;
+      fail(
+        `unexpected extra nodes in the DOM (${describeNode(leftover)} and ${existKids.length - ei - 1} more)`,
+      );
+    }
+
+    // The match succeeded: move the adopted top-level nodes into the
+    // fragment (the fresh skeleton nodes they replace are discarded).
+    // Only the top-level call applies the deferred replacements.
+    if (skelParent === fragment) {
+      for (const [s, el] of topReplacements.splice(0)) {
+        fragment.replaceChild(el, s);
+      }
+    }
+  };
+
+  matchChildren(fragment, root, `<${root.tagName.toLowerCase()}>`);
+  return { attrs: adoptedAttrs, texts: adoptedTexts };
+}
+
+/** Wire one text slot. */
 function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateResult[]): void {
   const { marker } = slot;
   const value = values[slot.index];
@@ -357,11 +616,19 @@ export function html(
   strings: TemplateStringsArray,
   ...values: unknown[]
 ): TemplateResult {
+  // One-shot adoption root armed by renderForAdoption (src/ssr/hydrate.ts):
+  // only THIS invocation adopts onto existing DOM; every nested template
+  // value and list item renders normally.
+  const adoptRoot = takeAdoptRoot();
   const scope = effectScope();
   try {
     return scope.run(() => {
       const fragment = cloneSkeleton(strings);
-      const { attrs, texts } = collectSlots(fragment);
+      let slots = collectSlots(fragment);
+      if (adoptRoot !== null) {
+        slots = adoptExisting(fragment, adoptRoot, slots, values);
+      }
+      const { attrs, texts } = slots;
       /** Nested TemplateResults owned by this one; disposed with it. */
       const owned: TemplateResult[] = [];
       scope.onDispose(() => {
