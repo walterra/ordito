@@ -106,6 +106,23 @@ export { hydrate } from "./ssr/hydrate.ts";
 // devtools
 export { startTracing, type Trace } from "./devtools/trace.ts";
 
+// stream
+export {
+  stream,
+  type Stream,
+  type StreamOptions,
+  type StreamStatus,
+} from "./stream/stream.ts";
+export {
+  eventStream,
+  createSSEParser,
+  type SSEvent,
+  type EventStreamHandlers,
+  type EventStreamHandle,
+  type EventStreamOptions,
+  type SSEParser,
+} from "./stream/sse.ts";
+
 // virtualization
 export {
   virtualKeyed,
