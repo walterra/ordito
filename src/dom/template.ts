@@ -24,6 +24,7 @@
  * `renderForAdoption` arms a one-shot root so the next template invocation
  * binds onto existing server-rendered DOM instead of building fresh nodes.
  */
+import { getAsyncContext, runWithContext } from "../kernel/async-context.ts";
 import { effect } from "../kernel/effect.ts";
 import { effectScope, type Scope } from "../kernel/scope.ts";
 import {
@@ -314,9 +315,13 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
     }
     const fn = value as () => void;
     const event = name.slice(2);
-    const listener = (): void => {
-      fn();
-    };
+    // Dispatch wrapped in the async context captured when the binding was
+    // created, so handler-triggered work correlates with it (OTEL recipe in
+    // src/kernel/async-context.ts). With no context active the listener
+    // stays a plain passthrough.
+    const captured = getAsyncContext() ?? undefined;
+    const listener = captured === undefined ? fn : () => runWithContext(captured, fn);
+    element.addEventListener(event, listener);
     element.addEventListener(event, listener);
     scope.onDispose(() => {
       element.removeEventListener(event, listener);
