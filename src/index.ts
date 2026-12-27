@@ -95,3 +95,13 @@ export { arrowTable } from "./arrow/ipc.ts";
 
 // devtools
 export { startTracing, type Trace } from "./devtools/trace.ts";
+export {
+  parseCacheStats,
+  resetParseCacheStats,
+  type ParseCacheStats,
+} from "./devtools/parse-cache.ts";
+export {
+  assertSelectiveWake,
+  assertDomWriteBudget,
+  type WakeCase,
+} from "./devtools/conformance.ts";
