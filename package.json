@@ -2,6 +2,18 @@
   "name": "@orditojs/core",
   "version": "0.3.0",
   "description": "One reactive graph from server cache to pixel: fine-grained state, keyed resources, schema-native forms, and a zero-vDOM DOM runtime. No runtime dependencies.",
+  "keywords": [
+    "reactive",
+    "signals",
+    "fine-grained-reactivity",
+    "ui-framework",
+    "typescript",
+    "zero-dependencies",
+    "swr",
+    "forms",
+    "columnar",
+    "no-vdom"
+  ],
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -24,9 +36,17 @@
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "changeset": "changeset",
+    "changeset:add": "changeset add",
+    "changeset:status": "changeset status",
+    "version": "changeset version",
+    "release": "npm run build && changeset publish"
   },
   "devDependencies": {
+    "@changesets/changelog-github": "^0.5.2",
+    "@changesets/cli": "^2.29.8",
+    "@changesets/get-github-info": "^0.7.0",
     "@types/node": "^24.0.0",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.0"
