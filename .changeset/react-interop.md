@@ -1,0 +1,5 @@
+---
+'@orditojs/core': minor
+---
+
+React interop bridges for incremental migration (#23): `defineIsland`/`mountIslands` (src/interop/islands.ts) embed ordito widgets in a foreign (e.g. React) page through `[data-ordito-island]` markers — mount-once-per-element tracking with idempotent re-scans, nested and dynamically rendered markers, configurable selector/attribute, and teardown through kernel scopes — and `adapt()` (src/interop/adapter.ts) wraps an external render function (`mount`/`update`/dispose lifecycle) into an ordito `TemplateResult` usable in `html`, with a documented update-in-place strategy (shallow props diff, remount fallback) or an explicit `remount: true` option, disposed via the owning effectScope. Both bridges are react-free seams: the React-side `useEffect` island pattern, the adapter-driven root render, and the mapping of the codemod's `ordito-debt` markers onto the bridges are documented in the module JSDoc.
