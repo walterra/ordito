@@ -15,6 +15,10 @@
     "no-vdom"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/walterra/ordito.git"
+  },
   "type": "module",
   "sideEffects": false,
   "exports": {
