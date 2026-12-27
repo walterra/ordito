@@ -30,6 +30,11 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
 
+      # pnpm must be set up BEFORE setup-node: the packageManager field in the
+      # root package.json pins the version (pnpm@10.34.10 — see note below).
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
