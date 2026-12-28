@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/testing",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Testing companion for ordito: @testing-library/dom queries bound to ordito's deterministic render()/settle() primitives. Ergonomic queries, no wall-clock sleeps.",
   "keywords": [
     "testing",

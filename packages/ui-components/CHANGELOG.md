@@ -1,5 +1,14 @@
 # @orditojs/ui-components
 
+## 0.2.1
+
+### Patch Changes
+
+- [#81](https://github.com/walterra/ordito/pull/81) [`823f106`](https://github.com/walterra/ordito/commit/823f1066bb707c1ec26b41f0189d2716a6ea4845) - fix: export the chat-kit handle types (ChatKitHandle, ComposerHandle, ToolStatus) from the barrel (#77)
+
+- Updated dependencies [[`41a289b6da94df7a64ddafbb8ae668fa79397875`](https://github.com/walterra/ordito/commit/41a289b6da94df7a64ddafbb8ae668fa79397875), [`507c6ec79e56fdc5c60f7feda66d3f75b756fa83`](https://github.com/walterra/ordito/commit/507c6ec79e56fdc5c60f7feda66d3f75b756fa83), [`4b4330c0feba0b7384d85e1486cb9da7e64b21ea`](https://github.com/walterra/ordito/commit/4b4330c0feba0b7384d85e1486cb9da7e64b21ea), [`ba79012268efb68e270dfdb4a64a1adf31c299c3`](https://github.com/walterra/ordito/commit/ba79012268efb68e270dfdb4a64a1adf31c299c3)]:
+  - @orditojs/core@0.9.0
+
 ## 0.2.0
 
 ### Minor Changes

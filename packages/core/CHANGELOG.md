@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.0
+
+### Minor Changes
+
+- [#90](https://github.com/walterra/ordito/pull/90) [`507c6ec`](https://github.com/walterra/ordito/commit/507c6ec79e56fdc5c60f7feda66d3f75b756fa83) - Add deep entry points to the exports map (#89): `@orditojs/core/kernel`, `/dom`, `/data`, `/resource`, `/form`, `/portal`, `/lazy` — typed, resolving to the same built modules the `.` barrel serves. Bundler output is unchanged (`sideEffects: false` already tree-shook the barrel), but non-bundler consumers can now import the kernel floor (or any layer) directly from Node with no build step. The `.` barrel and `./testing` are unchanged.
+
+- [#86](https://github.com/walterra/ordito/pull/86) [`ba79012`](https://github.com/walterra/ordito/commit/ba79012268efb68e270dfdb4a64a1adf31c299c3) - feat: mutation-aware revalidation — while a mutation run's optimistic writes are live, revalidation of the written keys is held: swr-window reads and invalidations mark the entry stale without refetching, and a fetch already inflight when the optimistic write lands is aborted instead of settling over it. The entry revalidates when the run settles (success: the normal invalidation flow; failure: the rollback's revalidation restores the truth). Opt out per mutation with `holdRevalidation: false` to keep the old immediate behavior.
+
+### Patch Changes
+
+- [#91](https://github.com/walterra/ordito/pull/91) [`41a289b`](https://github.com/walterra/ordito/commit/41a289b6da94df7a64ddafbb8ae668fa79397875) - fix(dom): `style` bindings now go through CSSOM (`element.style.cssText`) instead of `setAttribute`, and literal `style="…"` skeleton attributes are hoisted into `cssText` at skeleton-build time — both `applyAttr` copies (`html` runtime + `compile` factories). Strict-CSP hosts (`style-src` without `'unsafe-inline'`) silently drop `style` attribute writes and parsed `style` attributes, so views rendered unstyled with no error; CSSOM writes are unaffected. Verified against a real headless browser with an enforced CSP header (`test/browser-csp-verify.mjs`). Note: `getAttribute("style")` no longer reflects writes made through the CSSOM path.
+
+- [#79](https://github.com/walterra/ordito/pull/79) [`4b4330c`](https://github.com/walterra/ordito/commit/4b4330c0feba0b7384d85e1486cb9da7e64b21ea) - fix(dom): `html` templates rooted at `<tr>`/`<td>`/`<tbody>` no longer parse to empty — template-only roots are parsed in their required table context. Found while building a table-shaped benchmark app: the rows silently vanished from the DOM.
+
 ## 0.8.1
 
 ### Patch Changes
