@@ -1,5 +1,0 @@
----
-"@orditojs/core": minor
----
-
-feat(core): per-entry resource cache eviction (#120) — `evictResource(key)` drops a single cache entry (returning whether it was removed), and `evictOldestResources(prefix, keep)` bounds a keyed cache's growth per prefix by evicting all but the `keep` most-recently-settled entries under a key prefix, ordered by `updatedAt` with insertion-order tie-breaks. Eviction never rips out a live optimistic write: entries held by a mutation run are refused (single-key) or skipped entirely without consuming the keep budget (prefix sweep). An evicted entry's inflight fetch is aborted with its late settle discarded, mirroring `clearResourceCache`; never-settled entries (`updatedAt === 0`) are evicted first, outside the keep budget, since they carry no server truth and re-joining a key simply refetches. Both functions are exported from the top-level barrel and the `@orditojs/core/resource` entry alongside `clearResourceCache`.

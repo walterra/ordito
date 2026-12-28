@@ -1,5 +1,0 @@
----
-"@orditojs/core": patch
----
-
-fix(core): a read woken by a fetch's own settle commit no longer fires a background refetch (#123). With the default `swr: 0`, the effect pass that the settle commit wakes re-read data that had just settled and — the zero-length window having already expired — answered with a second background fetch whose own settle woke the pass again: doubled traffic, and (because the stale mark commits too) a wake that could cascade into an unbounded refetch loop while an effect stayed subscribed. `resource()` now suppresses that settle-triggered re-read within the same effect pass: reads inside the commit's flush return the just-settled state untouched (no stale mark, no refetch), scoped to `swr: 0`. Any later read still revalidates per the swr window exactly as before; explicit `refresh()` and `invalidateResource()` bypass the tracked read path and are unaffected; a nonzero `swr` window is unchanged. The public default stays `swr: 0` — a pure bug fix, hence a patch.
