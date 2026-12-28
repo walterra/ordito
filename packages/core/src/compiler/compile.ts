@@ -9,7 +9,10 @@
  *
  * 1. Signal/Computed (has `.peek`) — reactive binding: text slots set
  *    `textContent` via an effect; attribute slots set/remove the attribute
- *    (falsy/undefined removes it); `<input value=sig>` and
+ *    (falsy/undefined removes it) — except `style`, which is written through
+ *    CSSOM (`element.style.cssText`) and cleared to empty declarations, so
+ *    bindings survive strict-CSP hosts (same rule as `src/dom/template.ts`);
+ *    `<input value=sig>` and
  *    `<textarea value=sig>` are two-way (DOM property + "input" write-back
  *    through `signal.set`).
  * 2. Plain function — event listener on an `on*` attribute (`onclick` ->
@@ -20,7 +23,8 @@
  *    changes (no keyed diffing — same limitation as `html`). Plain arrays
  *    render once. TemplateResult items are disposed with the list.
  * 5. Anything else — `String(value)` in text position; attribute value in
- *    attribute position (`undefined`/`null` remove the attribute).
+ *    attribute position (`undefined`/`null` remove the attribute; for
+ *    `style` they clear `cssText` instead).
  *
  * Effects and listeners live in a per-invocation effect scope; the returned
  * {@link TemplateResult.dispose} is idempotent and cascades.
@@ -176,10 +180,19 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
     if (name === "value" && (element.tagName === "INPUT" || element.tagName === "TEXTAREA")) {
       bindTwoWay(element, value, scope);
     } else {
+      // `style` writes go through CSSOM (`cssText`), never setAttribute:
+      // strict-CSP hosts silently refuse `setAttribute("style", …)`.
+      // Falsy clears the declarations. Keep in sync with src/dom/template.ts.
+      const isStyle = name === "style";
       effect(() => {
         const next = value();
-        if (next) element.setAttribute(name, String(next));
-        else element.removeAttribute(name);
+        if (isStyle) {
+          (element as HTMLElement).style.cssText = next ? String(next) : "";
+        } else if (next) {
+          element.setAttribute(name, String(next));
+        } else {
+          element.removeAttribute(name);
+        }
       });
     }
     return;
@@ -206,7 +219,13 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
       "ordito: templates and lists are only supported in text position, not as attribute values",
     );
   }
-  if (value === undefined || value === null) {
+  if (name === "style") {
+    // Same CSP rule as the reactive path above: style goes through CSSOM.
+    // null/undefined clears the declarations rather than removing the
+    // attribute. Keep in sync with src/dom/template.ts.
+    (element as HTMLElement).style.cssText =
+      value === undefined || value === null ? "" : String(value);
+  } else if (value === undefined || value === null) {
     element.removeAttribute(name);
   } else {
     element.setAttribute(name, String(value));
@@ -276,6 +295,12 @@ function instantiate(
         const match = SENTINEL_FULL_RE.exec(value);
         if (match !== null) {
           attrs.push({ element, name, index: Number(match[1]) });
+        } else if (name === "style") {
+          // Literal styles go through CSSOM so strict-CSP hosts
+          // (`style-src` without `'unsafe-inline'`) don't silently drop
+          // them — the same rule as applyAttr and hoistStyleAttrs in
+          // src/dom/template.ts.
+          (element as HTMLElement).style.cssText = value;
         } else {
           element.setAttribute(name, value);
         }
@@ -303,7 +328,15 @@ function buildSkeleton(program: Program, parent: Node): void {
       const element = document.createElement(node.tag);
       parent.appendChild(element);
       for (const [name, value] of node.attrs) {
-        element.setAttribute(name, value);
+        if (name === "style" && SENTINEL_FULL_RE.exec(value) === null) {
+          // Hoist literal styles into CSSOM (never the attribute), same
+          // rule as hoistStyleAttrs in src/dom/template.ts; the alignment
+          // matcher then doesn't require a style attribute on the DOM side.
+          // Sentinel (slot) style attributes stay raw for slot collection.
+          element.style.cssText = value;
+        } else {
+          element.setAttribute(name, value);
+        }
       }
       buildSkeleton(node.children, element);
     }

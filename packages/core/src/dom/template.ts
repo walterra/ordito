@@ -20,6 +20,15 @@
  * - Interpolating tags or attribute names (`<${Tag}>`, `<div ${attrs}>`) is
  *   not supported and throws.
  *
+ * CSP note — `style` bindings go through CSSOM, never `setAttribute`:
+ * strict-CSP hosts (`style-src` without `'unsafe-inline'`) silently refuse
+ * `setAttribute("style", …)` and parsed `style="…"` attributes, so every
+ * style write (static, reactive, and literal skeleton attributes — hoisted
+ * into `cssText` when the cached skeleton is built) uses
+ * `element.style.cssText`. Consequence: on CSP-strict pages
+ * `getAttribute("style")` does not reflect `setAttribute` writes — none
+ * happen — read styles through the CSSOM (`element.style`) instead.
+ *
  * Adopt mode (internal, used by hydrate in src/ssr/hydrate.ts):
  * `renderForAdoption` arms a one-shot root so the next template invocation
  * binds onto existing server-rendered DOM instead of building fresh nodes.
@@ -147,6 +156,7 @@ function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
     for (const child of parseSkeletonNodes(markup)) {
       skeleton.appendChild(child);
     }
+    hoistStyleAttrs(skeleton);
     skeletons.set(strings, skeleton);
   } else {
     recordParseCacheHit();
@@ -154,6 +164,35 @@ function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
   const fragment = document.createDocumentFragment();
   fragment.appendChild(skeleton.cloneNode(true));
   return fragment;
+}
+
+/**
+ * Hoist literal `style` attributes into CSSOM: move the parsed value into
+ * `element.style.cssText` and drop the attribute. Strict-CSP hosts
+ * (`style-src` without `'unsafe-inline'`) silently refuse `style`
+ * attributes, so a skeleton carrying them would render unstyled before any
+ * slot wiring runs. Runs once per template literal, at cached-skeleton
+ * build time — never per mount. Sentinel-valued `style` attributes are
+ * interpolation slots, not literals; they stay for slot collection and
+ * {@link applyAttr} writes their values via `cssText`. Note the order:
+ * `removeAttribute("style")` resets the declaration, so it must run BEFORE
+ * the `cssText` write.
+ */
+function hoistStyleAttrs(root: Node): void {
+  const walk = (node: Node): void => {
+    if (node.nodeType === ELEMENT) {
+      const element = node as Element;
+      const style = element.getAttribute("style");
+      if (style !== null && !style.includes(SENTINEL)) {
+        element.removeAttribute("style");
+        (element as HTMLElement).style.cssText = style;
+      }
+      for (const child of [...element.childNodes]) walk(child);
+    } else if (node.nodeType !== TEXT) {
+      for (const child of [...node.childNodes]) walk(child);
+    }
+  };
+  walk(root);
 }
 
 /** One attribute interpolation site on a cloned skeleton. */
@@ -358,10 +397,19 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
     if (name === "value" && (element.tagName === "INPUT" || element.tagName === "TEXTAREA")) {
       bindTwoWay(element, value, scope);
     } else {
+      // `style` writes go through CSSOM (`cssText`), never setAttribute:
+      // strict-CSP hosts silently refuse `setAttribute("style", …)`.
+      // Falsy clears the declarations. Keep in sync with src/compiler/compile.ts.
+      const isStyle = name === "style";
       effect(() => {
         const next = value();
-        if (next) element.setAttribute(name, String(next));
-        else element.removeAttribute(name);
+        if (isStyle) {
+          (element as HTMLElement).style.cssText = next ? String(next) : "";
+        } else if (next) {
+          element.setAttribute(name, String(next));
+        } else {
+          element.removeAttribute(name);
+        }
       });
     }
     return;
@@ -392,7 +440,13 @@ function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): vo
       "ordito: templates and lists are only supported in text position, not as attribute values",
     );
   }
-  if (value === undefined || value === null) {
+  if (name === "style") {
+    // Same CSP rule as the reactive path above: style goes through CSSOM.
+    // null/undefined clears the declarations rather than removing the
+    // attribute. Keep in sync with src/compiler/compile.ts.
+    (element as HTMLElement).style.cssText =
+      value === undefined || value === null ? "" : String(value);
+  } else if (value === undefined || value === null) {
     element.removeAttribute(name);
   } else {
     element.setAttribute(name, String(value));
@@ -766,7 +820,10 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
  * Binding rules per interpolated value:
  * 1. Signal/Computed — reactive: text slots update `textContent` via an
  *    effect; attribute slots set/remove the attribute (falsy/undefined
- *    removes it); `<input value=sig>` and `<textarea value=sig>` are
+ *    removes it) — except `style`, which is written through CSSOM
+ *    (`element.style.cssText`) and cleared to empty declarations, so
+ *    bindings survive strict-CSP hosts (see the module docs' CSP note);
+ *    `<input value=sig>` and `<textarea value=sig>` are
  *    two-way (DOM property + "input" write-back through `signal.set`).
  * 2. Plain function — event listener on an `on*` attribute (`onclick` →
  *    `click`); removed on dispose. In text position this throws.
@@ -776,7 +833,8 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
  *    array changes (no keyed diffing — see module docs). Plain arrays render
  *    once. List items that are TemplateResults are disposed with the list.
  * 5. Anything else — `String(value)` in text position; attribute value in
- *    attribute position (`undefined`/`null` remove the attribute).
+ *    attribute position (`undefined`/`null` remove the attribute; for
+ *    `style` they clear `cssText` instead).
  */
 export function html(
   strings: TemplateStringsArray,
