@@ -461,6 +461,102 @@ test("keyboard target walk skips zones whose accept rejects the payload", () => 
   for (const z of [zoneA, zoneB, zoneC]) z.dispose();
 });
 
+test("keydown from a nested interactive control never grabs (#106)", () => {
+  const env = setup(
+    `<div class="card"><button class="act">done</button><input class="cb" type="checkbox"></div><section class="col"></section>`,
+  );
+  const card = env.host.firstElementChild as Element;
+  const button = card.querySelector(".act") as Element;
+  const checkbox = card.querySelector(".cb") as Element;
+  const drag = draggable(card, { payload: () => ({ id: "card-106" }) });
+
+  // The issue repro: Enter on the card's button bubbles to the card, but
+  // must not start a grab — activation belongs to the button.
+  const enter = env.key(button, "Enter");
+  assert.equal(drag.grabbed, false);
+  assert.equal(card.classList.contains(GRABBED_CLASS), false);
+  assert.equal(card.hasAttribute("aria-grabbed"), false);
+  // The card must not swallow the key either: preventDefault here would
+  // suppress the control's own activation.
+  assert.equal(enter.defaultPrevented, false);
+
+  // Space on a checkbox inside the card behaves the same way.
+  const space = env.key(checkbox, " ");
+  assert.equal(drag.grabbed, false);
+  assert.equal(space.defaultPrevented, false);
+
+  // While a grab IS active, keys from nested controls still don't steer it
+  // or commit through it — only the card itself operates the move mode.
+  env.key(card, " ");
+  assert.equal(drag.grabbed, true);
+  env.key(button, "ArrowDown");
+  env.key(button, "Enter"); // would commit if nested keys reached the handler
+  assert.equal(drag.grabbed, true); // still grabbed, nothing committed
+  env.key(card, "Escape");
+  assert.equal(drag.grabbed, false);
+
+  drag.dispose();
+});
+
+test("keydown originating on the focused card itself still grabs", () => {
+  const env = setup(
+    `<div class="card"><button class="act">done</button></div>`,
+  );
+  const card = env.host.firstElementChild as Element;
+  const drag = draggable(card, { payload: () => ({ id: "card-focus" }) });
+
+  // Keyboard users tab to the card (not its controls) and press Space:
+  // the keydown's target IS the draggable element, so the grab arms.
+  const space = env.key(card, " ");
+  assert.equal(space.defaultPrevented, true);
+  assert.equal(drag.grabbed, true);
+  assert.ok(card.classList.contains(GRABBED_CLASS));
+  assert.equal(card.getAttribute("aria-grabbed"), "true");
+
+  env.key(card, "Escape");
+  assert.equal(drag.grabbed, false);
+  drag.dispose();
+});
+
+test("full keyboard contract holds on a card with nested controls", () => {
+  const env = setup(
+    `<div class="card"><button class="act">done</button></div><section id="a"></section><section id="b"></section>`,
+  );
+  const card = env.host.firstElementChild as Element;
+  const [colA, colB] = [...env.host.children].slice(1) as [Element, Element];
+  const drops: string[] = [];
+  const zoneA = dropZone(colA, { onDrop: () => drops.push("a") });
+  const zoneB = dropZone(colB, { onDrop: () => drops.push("b") });
+  const drag = draggable(card, { payload: () => ({ id: "contract" }) });
+
+  // Space grabs (card itself focused).
+  env.key(card, " ");
+  assert.equal(drag.grabbed, true);
+
+  // Arrows walk the drop zones.
+  env.key(card, "ArrowDown");
+  assert.ok(colA.classList.contains(DROPZONE_HIGHLIGHT_CLASS));
+  env.key(card, "ArrowDown");
+  assert.ok(colB.classList.contains(DROPZONE_HIGHLIGHT_CLASS));
+
+  // Enter commits into the targeted zone.
+  env.key(card, "Enter");
+  assert.equal(drag.grabbed, false);
+  assert.deepEqual(drops, ["b"]);
+
+  // Escape cancels.
+  env.key(card, " ");
+  env.key(card, "ArrowDown");
+  env.key(card, "Escape");
+  assert.equal(drag.grabbed, false);
+  assert.equal(colA.classList.contains(DROPZONE_HIGHLIGHT_CLASS), false);
+  assert.deepEqual(drops, ["b"]); // nothing extra dropped
+
+  drag.dispose();
+  zoneA.dispose();
+  zoneB.dispose();
+});
+
 test("keyboard:false opts out of the move mode entirely", () => {
   const env = setup(`<div class="card">card</div>`);
   const card = env.host.firstElementChild as Element;
