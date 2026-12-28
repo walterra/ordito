@@ -45,8 +45,11 @@ export {
   toolCard,
   streamingIndicator,
   type ChatMessage,
+  type ChatKitHandle,
   type MessageListOptions,
   type ComposerOptions,
+  type ComposerHandle,
+  type ToolStatus,
   type ToolCardOptions,
   type StreamingIndicatorOptions,
 } from "./chat.ts";
