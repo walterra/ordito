@@ -85,6 +85,25 @@ export interface TemplateResult {
   readonly adoptKeyed?: (nodes: readonly Node[]) => void;
 }
 
+/**
+ * A `ref` binding callback: `html`\`<div ref=${fn}>`\`` calls `fn` with the
+ * element when the template is instantiated, and calls it with `null` when
+ * the owning template is disposed (directly, by cascade from a parent
+ * template, or by a keyed/virtualized list evicting an item). Return a
+ * cleanup function from the callback to have that function run at disposal
+ * instead of the `null` call.
+ *
+ * Timing: ordito has no separate commit phase — instantiating a template
+ * and mounting it are the same moment for the runtime — so the callback
+ * fires when the element is created and fully wired, never against a
+ * detached-and-never-mounted node's user code before it can be used.
+ * In a keyed list the callback fires once per appearance and cleans up on
+ * eviction.
+ */
+export type TemplateRef<T extends Element = Element> = (
+  element: T | null,
+) => (() => void) | void;
+
 /** A Signal or Computed: a zero-arg function carrying an untracked `peek`. */
 interface Reactive {
   (): unknown;
@@ -314,6 +333,25 @@ function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
 }
 
 /**
+ * Wire one `ref` binding: the callback receives the element immediately —
+ * ordito has no commit phase, so instantiation is the moment the element
+ * exists and is wired. At scope disposal the callback runs again with
+ * `null`, or with its returned cleanup function if it returned one.
+ * Exactly once per template instantiation, in either direction.
+ */
+function bindRef(
+  element: Element,
+  callback: (element: Element | null) => (() => void) | void,
+  scope: Scope,
+): void {
+  const cleanup = callback(element);
+  scope.onDispose(() => {
+    if (typeof cleanup === "function") cleanup();
+    else callback(null);
+  });
+}
+
+/**
  * Render a list of items (primitives or TemplateResults) at `marker`,
  * re-rendering the list whenever `source` changes.
  *
@@ -393,6 +431,15 @@ export function prepareAdoption(
 function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): void {
   const { element, name } = slot;
   const value = values[slot.index];
+  if (name === "ref") {
+    if (typeof value !== "function" || isReactive(value)) {
+      throw new Error(
+        "ordito: the ref attribute requires a plain callback function (signals, lists and templates are not refs)",
+      );
+    }
+    bindRef(element, value as TemplateRef, scope);
+    return;
+  }
   if (isReactive(value)) {
     if (name === "value" && (element.tagName === "INPUT" || element.tagName === "TEXTAREA")) {
       bindTwoWay(element, value, scope);
@@ -835,6 +882,11 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
  * 5. Anything else — `String(value)` in text position; attribute value in
  *    attribute position (`undefined`/`null` remove the attribute; for
  *    `style` they clear `cssText` instead).
+ * 6. `ref` attribute — a ref directive, not an attribute: the value must be
+ *    a callback ({@link TemplateRef}), called with the element when the
+ *    template is instantiated and with `null` (or with its returned cleanup
+ *    function) when this template is disposed. The attribute itself is
+ *    stripped from the DOM.
  */
 export function html(
   strings: TemplateStringsArray,

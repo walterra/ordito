@@ -82,7 +82,7 @@ export {
 } from "./form/form.ts";
 
 // dom
-export { html, type TemplateResult } from "./dom/template.ts";export { component, mount } from "./dom/mount.ts";
+export { html, type TemplateResult, type TemplateRef } from "./dom/template.ts";export { component, mount } from "./dom/mount.ts";
 export { keyed, type KeyOptions } from "./dom/keyed.ts";
 export { surface, type Surface, type SurfaceOptions } from "./dom/surface.ts";
 export {
@@ -201,6 +201,7 @@ export { runWithContext, getAsyncContext } from "./kernel/async-context.ts";
 
 // grid
 export {
+  DEFAULT_ROW_ID_COLUMN,
   createGrid,
   type Grid,
   type GridColumnDef,

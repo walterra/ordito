@@ -25,6 +25,10 @@
  * 5. Anything else — `String(value)` in text position; attribute value in
  *    attribute position (`undefined`/`null` remove the attribute; for
  *    `style` they clear `cssText` instead).
+ * 6. `ref` attribute — a ref directive, not an attribute: the value must be
+ *    a callback, called with the element when the factory output is
+ *    instantiated and with `null` (or with its returned cleanup function)
+ *    when the template is disposed. Same contract as the `html` runtime.
  *
  * Effects and listeners live in a per-invocation effect scope; the returned
  * {@link TemplateResult.dispose} is idempotent and cascades.
@@ -42,6 +46,7 @@ import { effectScope, type Scope } from "../kernel/scope.ts";
 import {
   prepareAdoption,
   takeAdoptRoot,
+  type TemplateRef,
   type TemplateResult,
 } from "../dom/template.ts";
 import { parseMarkup, type Program } from "./parse.ts";
@@ -172,10 +177,35 @@ function bindList(
   }
 }
 
+/**
+ * Wire one `ref` binding. Keep in sync with the same-named function in
+ * src/dom/template.ts.
+ */
+function bindRef(
+  element: Element,
+  callback: (element: Element | null) => (() => void) | void,
+  scope: Scope,
+): void {
+  const cleanup = callback(element);
+  scope.onDispose(() => {
+    if (typeof cleanup === "function") cleanup();
+    else callback(null);
+  });
+}
+
 /** Wire one attribute slot. Keep in sync with src/dom/template.ts. */
 function applyAttr(slot: AttrSlot, values: readonly unknown[], scope: Scope): void {
   const { element, name } = slot;
   const value = values[slot.index];
+  if (name === "ref") {
+    if (typeof value !== "function" || isReactive(value)) {
+      throw new Error(
+        "ordito: the ref attribute requires a plain callback function (signals, lists and templates are not refs)",
+      );
+    }
+    bindRef(element, value as TemplateRef, scope);
+    return;
+  }
   if (isReactive(value)) {
     if (name === "value" && (element.tagName === "INPUT" || element.tagName === "TEXTAREA")) {
       bindTwoWay(element, value, scope);
