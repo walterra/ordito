@@ -28,10 +28,17 @@
  *    VALUE exports; a `type` export missing from the barrel disappears
  *    from both dist outputs together and consumers get TS2305 with no
  *    legal deep-import workaround. REQUIRED_TYPE_EXPORTS pins the public
- *    type surface as of the #71 fix (mirroring REQUIRED_EXPORTS), and
- *    the data-module check derives the same guarantee from dist/data/*.d.ts:
- *    every type declared in a data public module must be re-exported by
- *    the top-level index.d.ts.
+ *    type surface as of the #71 fix (mirroring REQUIRED_EXPORTS).
+ *
+ * 4. Data-module drift guard (the #71 AND #101 classes): checks 1–3 pin the
+ *    top-level surface, but an export missing from the barrel disappears
+ *    from every dist output together, so no pinned list can notice it was
+ *    never there. This check derives the same guarantee from dist/data/*.d.ts:
+ *    every type declared in a data public module must be re-exported by the
+ *    top-level index.d.ts (#71), and every VALUE declared there must be
+ *    re-exported from the top-level barrel (#101 — `DEFAULT_ROW_ID_COLUMN`
+ *    was declared in data/grid.ts and missing from src/index.ts, a gap no
+ *    other check could see).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -48,6 +55,7 @@ const DIST_DATA_DIR = new URL("../dist/data/", import.meta.url);
  */
 const REQUIRED_EXPORTS = [
   "DEFAULT_ITEM_SIZE",
+  "DEFAULT_ROW_ID_COLUMN",
   "ISLAND_ATTR",
   "adapt",
   "array",
@@ -389,35 +397,52 @@ test("type-drift guard: every pinned public type is exported from dist/index.d.t
   );
 });
 
-test("type-drift guard: every type declared in dist/data/*.d.ts is re-exported by index.d.ts", () => {
+test("data-module drift guard: every type AND value declared in dist/data/*.d.ts is re-exported by the barrel", () => {
   assert.ok(
     existsSync(DIST_DTS) && existsSync(DIST_DATA_DIR),
     "dist/index.d.ts and dist/data/ must exist — run the build first " +
       "(`pnpm --filter @orditojs/core build`)"
   );
 
-  const { types: topLevelTypes } = parseDts(readFileSync(DIST_DTS, "utf8"));
+  const { values: topLevelValues, types: topLevelTypes } = parseDts(
+    readFileSync(DIST_DTS, "utf8")
+  );
 
   const dataDtsFiles = readdirSync(DIST_DATA_DIR).filter((f) => f.endsWith(".d.ts"));
   assert.ok(dataDtsFiles.length > 0, "no dist/data/*.d.ts found — did the build output move?");
 
-  const missing: string[] = [];
+  const missingTypes: string[] = [];
+  const missingValues: string[] = [];
   for (const file of dataDtsFiles) {
-    const { types: moduleTypes } = parseDts(
+    const { values: moduleValues, types: moduleTypes } = parseDts(
       readFileSync(new URL(file, DIST_DATA_DIR), "utf8")
     );
     for (const name of moduleTypes) {
-      if (!topLevelTypes.includes(name)) missing.push(`${file}: ${name}`);
+      if (!topLevelTypes.includes(name)) missingTypes.push(`${file}: ${name}`);
+    }
+    for (const name of moduleValues) {
+      if (!topLevelValues.includes(name)) missingValues.push(`${file}: ${name}`);
     }
   }
   assert.deepEqual(
-    missing,
+    missingTypes,
     [],
     "data-module type drift: " +
-      missing.join(", ") +
+      missingTypes.join(", ") +
       " declared in a dist/data module but not re-exported from the " +
       "top-level index.d.ts. Every public type of the data modules " +
       "(grid/table/query) must be nameable by consumers (see #71). Add the " +
       "`type X` to the matching export clause in src/index.ts."
+  );
+  assert.deepEqual(
+    missingValues,
+    [],
+    "data-module value drift: " +
+      missingValues.join(", ") +
+      " declared in a dist/data module but not re-exported from the " +
+      "top-level barrel (src/index.ts). Every public value of the data " +
+      "modules (grid/table/query) must be importable by consumers (see " +
+      "#101: DEFAULT_ROW_ID_COLUMN). Add it to the matching export " +
+      "clause in src/index.ts."
   );
 });

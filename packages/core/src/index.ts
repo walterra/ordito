@@ -201,6 +201,7 @@ export { runWithContext, getAsyncContext } from "./kernel/async-context.ts";
 
 // grid
 export {
+  DEFAULT_ROW_ID_COLUMN,
   createGrid,
   type Grid,
   type GridColumnDef,
