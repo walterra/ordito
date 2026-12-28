@@ -48,10 +48,13 @@ The full CI gate (`.github/workflows/ci.yml`) is build → typecheck → test.
 5. **Changesets:** any PR that changes shipped behavior needs a changeset
    (`npx changeset`). Never hand-edit versions or CHANGELOG.md — the release
    PR owns those.
-6. **Prose hygiene:** no third-party product names in code comments, commit
-   messages, or PR text (describe the concept generically). Asset/format names
-   carrying their own upstream LICENSE files (`packages/icons/src/heroicons/`,
-   Arrow IPC) are exempt.
+6. **Proper attribution:** proper attribution is required regarding licenses.
+   Any third-party asset, format, or code that ordito references or incorporates
+   must be credited to its source with its upstream license intact — e.g., the
+   heroicons set under `packages/icons/src/` keeps its own license, and Arrow IPC
+   support credits the Apache Arrow project. Naming a third-party product with
+   proper credit is fine — the failure mode is obscuring who made something, not
+   saying its name.
 
 ## Verify-first
 
