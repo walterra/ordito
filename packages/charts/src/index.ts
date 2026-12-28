@@ -92,6 +92,16 @@ export {
 	type HeatmapModelOptions,
 	type HeatmapCell,
 } from "./heatmap.ts";
+export {
+	mapChart,
+	mapProjection,
+	mapFeatures,
+	type MapChartOptions,
+	type MapProjection,
+	type MapPoint,
+	type GeoFeature,
+	type GeoData,
+} from "./map.ts";
 
 // Data model
 export type { Cell, ChartData, Column, LooseFormat } from "./types.ts";
