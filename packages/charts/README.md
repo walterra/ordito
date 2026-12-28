@@ -121,6 +121,117 @@ compositionChart({
 Any chart function returns a `TemplateResult`, so a composition accepts
 charts this package ships — or views you built from the primitives.
 
+### `histogramChart` — the distribution of one numeric column
+
+Uniform or explicit bin edges; null and non-numeric cells are skipped (never
+zero-filled); a single distinct value gets one centered bin.
+
+```ts
+histogramChart({
+  data,
+  column: "fare",   // or omitted: the column with role "metric"
+  bins: 10,         // or explicit sorted edges: [0, 5, 10, 20]
+});
+```
+
+`histogramModel(options)` exports the pure binning (`edges`, `bins`,
+`total`) so you can drive bin interactions without re-deriving the bins.
+
+### `heatmapChart` — a 2-D grid colored by value
+
+```ts
+heatmapChart({
+  data,
+  xColumn: "hour",
+  yColumn: "day",
+  valueColumn: "trips",
+  yOrder: ["Tue", "Mon"],   // optional axis order; default: sorted
+});
+```
+
+Cells are colored by `theme.ramp(t)` — an opacity ramp of the theme's ink
+family, so it reads on any host light/dark theme and rides every theming
+layer. A missing cell renders neutral (`theme.surface()`, no label): a gap,
+never a zero. `heatmapModel(options)` exports the resolved grid
+(`xs`, `ys`, `cells`, `min`, `max`).
+
+### `mapChart` — choropleth and scatter from GeoJSON-shaped features
+
+```ts
+mapChart({
+  geo: featureCollection,     // Polygon / MultiPolygon / Point features
+  data,                       // optional table joined by feature properties
+  keyColumn: "id",
+  column: "value",
+  // projected: true,         // if coordinates are already x/y, not lng/lat
+});
+```
+
+- A built-in, zero-dependency **Web Mercator fit-to-bounds projection**
+  (`mapProjection`) maps lng/lat to viewBox coordinates. No base layer, no
+  bundled geography — the consumer owns the map data.
+- `mapProjection(features).invert(p)` maps viewBox coordinates back to
+  lng/lat, so a brush's pixels become geographic bounds a crossfilter
+  dimension can key on.
+- Features with no joined value stay neutral; the ramp never invents a zero.
+
+## Interaction
+
+Charts render as plain SVG; interaction is composed from two small pieces.
+
+### The crossfilter
+
+`createCrossfilter(data, dimensions)` holds an immutable filter record in an
+ordito signal. Charts read it reactively; setting a filter re-renders them.
+
+```ts
+const cf = createCrossfilter(data, [
+  { id: "fare" },                                  // range dimension: the raw column
+  { id: "hour", key: (v) => Math.floor(v / 3) },   // keyed dimension: hour buckets
+  { id: "pos", key: (v, i) => [data.rows[i]![1], data.rows[i]![2]] }, // [a, b] pair for box filters
+]);
+
+cf.set("fare", rangeFilter(10, 25));   // numeric range
+cf.toggle("hour", 3);                  // membership, toggleable; last member off -> filter clears
+cf.set("pos", boxFilter([40.6, 40.8, -74, -73.9])); // box over [a, b] keys
+
+const indices = cf.filteredIndices();          // rows passing ALL filters
+const forChart = cf.filteredIndices("hour");   // …except this chart's own dimension
+```
+
+The exclude-self rule is the classic crossfilter behavior: a chart is drawn
+unfiltered by its own filter (so its selection stays visible) and filtered by
+everyone else's. Filters combine with AND.
+
+### Brush and hover gestures
+
+The gesture *math* is pure and exported (`clampSpan`, `selectRange`,
+`hitBand`/`dragBand` for move/resize, `hitBox`/`dragBox`, `placeTooltip`),
+and the DOM wiring lives in `attachBrush` / `attachHover` / `createTooltip`:
+
+```ts
+dispose = attachBrush(svg, {
+  posFromEvent: (e) => clientXToBin(svg, e.clientX), // your viewBox mapping
+  select: selectRange,                                // 1-D span, or boxFromPositions
+  preview: (range) => previewSignal.set(range),       // live, every move
+  onBrush: (range) => cf.set("fare", rangeFilter(...range)), // commit
+  onClick: (pos) => { /* toggle a member filter */ },
+  onClear: () => cf.clear("fare"),                    // double-click clears
+});
+```
+
+Behavior: press-drag creates a selection (normalized in both directions),
+pressing inside an existing band moves it, pressing near an edge resizes it
+(clamped, never inverted), a press without movement is a click, and
+double-click clears. Commits are frame-coalesced; the release commit is
+synchronous. `attachHover` drives a `createTooltip()` (theme-aware, flipped
+at viewport edges) plus highlight hooks — the same hooks `heatmapModel` /
+`histogramModel` exist to feed.
+
+The package never touches pixels: charts stay render-only, and geometry
+mapping (`posFromEvent`, hit testing) is yours — which is exactly what makes
+the gesture math testable and the package DOM-model-agnostic.
+
 ## Theming
 
 Three layers, so any host keeps its exact look. No chart ever bakes in a page
@@ -191,18 +302,18 @@ SVG inside itself, in two moves, both proven by tests:
 - `niceMax()`, `niceTicks()`, `timeTicks()`, `timeLabel()` — axis ticks.
 - `formatNumber()`, `formatPercent()`, `formatDate()`, `formatValue()` —
   formatters matching producer `format` objects.
+- `mapProjection()`, `mapFeatures()` — zero-dependency Web Mercator
+  fit-to-bounds projection with `invert()`, or pre-projected passthrough.
 
 ## Roadmap (deliberately deferred)
 
-This is a first release of the render-only surface. Intentionally not here
-yet:
+Still intentionally not here (each builds on what shipped, none needs a
+rework):
 
-- **The interactive layer** — brush, crossfilter, hover/tooltip. The options
-  keep per-element hooks and scales are invertible precisely so this lands
-  without rework.
-- **Histogram / heatmap / geographic maps** — binning and matrix marks will
-  build on the same primitives.
 - More mark types on the xy surface (mixed line+area in one chart).
+- Map base layers — deliberately absent: geography belongs to the consumer.
+- Server-side rendering of chart views (`renderToString`); the reactive
+  mounts need a DOM host.
 
 ## License
 
