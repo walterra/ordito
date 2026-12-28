@@ -16,7 +16,7 @@ SVG.
   (`encodeTable`), is fetched with a live progress bar inside a keyed
   `resource()`, and decodes with `decodeTable()` into typed-array columns that
   are borrowed by the table — never copied.
-- **Crossfilter semantics** — four charts, each filtering on its own
+- **Crossfilter semantics** — seven charts, each filtering on its own
   dimension; every other chart reflects the filtered counts, while a chart
   never filters itself (per-dimension `exclude` pass, classic crossfilter).
 - **Virtualization** — 200k filtered rows scroll through `virtualKeyed` over a
@@ -76,11 +76,14 @@ The correlations are the point — cross-filtering *reveals structure*:
 
 ## Charts & filters
 
-Four SVG charts (hand-rolled rects, fixed scale from the full dataset):
+Six SVG charts (hand-rolled rects, fixed scale from the full dataset):
 **fare histogram** (36 bins, p98 ceiling), **pickup hour of day**, **borough
-bars**, **weekday × hour heatmap** — plus a hand-drawn **pickup map** (SVG
-borough outlines + 40×40 lon/lat grid density) that cross-filters on a
-brushed lat/lon bounding box.
+bars**, **weekday × hour heatmap**, **passengers** (one bin per rider count)
+and **distance** (30 bins over km, p98 ceiling) — plus a hand-drawn
+**pickup map** (SVG borough outlines + 40×40 lon/lat grid density) that
+cross-filters on a brushed lat/lon bounding box. Every dynamic readout (the
+active range and hover info) lives in the chart's single caption row — there
+is no per-chart footer.
 
 - Muted bars = full dataset; accent bars = the current filtered set.
 - **Drag to brush** — press and drag across any chart to select a range on

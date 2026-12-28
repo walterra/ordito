@@ -16,6 +16,10 @@
  * - `cell`:    null or an array of selected weekday×hour cells (wd * 24 + h)
  * - `geo`:     null or [minLat, maxLat, minLon, maxLon] pickup bounding box
  *              (brushed rectangle on the map)
+ * - `pax`:     null or [loBin, hiBin] inclusive range over rider counts
+ *              (bin b = b+1 passengers)
+ * - `distance`: null or [loBin, hiBin] inclusive histogram range over trip
+ *              distance (km)
  *
  * A row passes a dimension when that dimension's filter is null or the row's
  * value for the dimension is selected. Filters combine with AND
@@ -53,10 +57,12 @@ export const EMPTY_FILTERS = Object.freeze({
   borough: null,
   cell: null,
   geo: null,
+  pax: null,
+  distance: null,
 });
 
 /** Chart dimensions that carry a filter slot. */
-export const DIMENSIONS = ["fare", "hour", "borough", "cell", "geo"];
+export const DIMENSIONS = ["fare", "hour", "borough", "cell", "geo", "pax", "distance"];
 
 /**
  * Fixed lon/lat grid for the map's density binning: a 40×40 box covering the
@@ -79,6 +85,10 @@ export const GEO_GRID = Object.freeze({
  */
 export const FARE_BINS = 36;
 export const DISTANCE_BINS = 30;
+/** Rider-count bins: the dataset's max is 5 passengers, one bin per count. */
+export const PAX_BINS = 5;
+/** Bin geometry for the rider-count dimension: bin b covers pax = b+1. */
+export const PAX_RANGE = Object.freeze({ lo: 0, hi: PAX_BINS, width: 1, count: PAX_BINS });
 
 /**
  * Build the bin edges for a continuous dimension: [0, hi] split into
@@ -117,6 +127,8 @@ export function rangeBin(value, range) {
  * - hour:     hour of day (0..23)
  * - borough:  borough id (0..5)
  * - cell:     weekday * 24 + hour
+ * - pax:      rider count - 1 (bin per integer value)
+ * - distance: rangeBin over distance (km) with the given range
  */
 export function binOf(dim, i, cols, range) {
   switch (dim) {
@@ -128,6 +140,10 @@ export function binOf(dim, i, cols, range) {
       return cols.borough[i];
     case "cell":
       return cols.weekday[i] * HOURS + cols.hour[i];
+    case "pax":
+      return cols.passengers[i] - 1;
+    case "distance":
+      return range ? rangeBin(cols.distance[i], range) : -1;
     default:
       throw new Error(`filters: unknown dimension "${dim}"`);
   }
@@ -136,14 +152,15 @@ export function binOf(dim, i, cols, range) {
 /**
  * Single pass over the table: the indices of rows passing every filter slot
  * (except `exclude`, used to draw a chart's own unfiltered-by-itself bars).
- * `range` is the fare histogram range from {@link makeRange}.
- * Returns a Uint32Array of surviving row indices, in source order.
+ * `range` is the fare histogram range from {@link makeRange}; `distRange` is
+ * the distance histogram's range (required only when a distance filter is
+ * active). Returns a Uint32Array of surviving row indices, in source order.
  *
  * Hot path: the dimension checks are inlined and set-dimensions become O(1)
  * membership lookups (Uint8Array flags), keeping a full pass over 200k rows
  * in the single-digit milliseconds.
  */
-export function filteredIndices(cols, filters, range, exclude = null) {
+export function filteredIndices(cols, filters, range, exclude = null, distRange = null) {
   const n = cols.fare.length;
   const out = new Uint32Array(n);
   const { hour, weekday, borough, fare } = cols;
@@ -166,6 +183,14 @@ export function filteredIndices(cols, filters, range, exclude = null) {
   if (applyCell) for (const c of cellF) cellSet[c] = 1;
   const geoF = filters.geo;
   const applyGeo = hasGeo && geoF !== null && exclude !== "geo";
+  const paxF = filters.pax;
+  const applyPax = paxF !== null && exclude !== "pax";
+  const paxLo = applyPax ? paxF[0] : 0;
+  const paxHi = applyPax ? paxF[1] : PAX_BINS;
+  const distF = filters.distance;
+  const applyDist = distF !== null && exclude !== "distance";
+  const distLo = applyDist ? distF[0] : 0;
+  const distHi = applyDist ? distF[1] : 0;
 
   let w = 0;
   for (let i = 0; i < n; i++) {
@@ -183,6 +208,14 @@ export function filteredIndices(cols, filters, range, exclude = null) {
       const la = cols.lat[i];
       const lo = cols.lon[i];
       if (la < geoF[0] || la > geoF[1] || lo < geoF[2] || lo > geoF[3]) continue;
+    }
+    if (applyPax) {
+      const p = cols.passengers[i] - 1;
+      if (p < paxLo || p > paxHi) continue;
+    }
+    if (applyDist) {
+      const b = rangeBin(cols.distance[i], distRange);
+      if (b < distLo || b > distHi) continue;
     }
     out[w++] = i;
   }
@@ -236,7 +269,11 @@ export function geoBinCounts(cols, indices, grid = GEO_GRID) {
  */
 export function binCounts(dim, cols, indices, range) {
   const count =
-    dim === "hour" ? HOURS : dim === "borough" ? BOROUGHS.length : dim === "cell" ? CELL_COUNT : range.count;
+    dim === "hour" ? HOURS
+    : dim === "borough" ? BOROUGHS.length
+    : dim === "cell" ? CELL_COUNT
+    : dim === "pax" ? PAX_BINS
+    : range.count;
   const out = new Int32Array(count);
   if (indices === null) {
     for (let i = 0; i < cols.fare.length; i++) out[binOf(dim, i, cols, range)]++;
@@ -296,6 +333,18 @@ export function describeFilter(dim, value, range) {
     }
     case "borough":
       return summarize(value.map((b) => BOROUGHS[b]));
+    case "pax":
+      return value[0] === value[1]
+        ? `${value[0] + 1} rider${value[0] + 1 === 1 ? "" : "s"}`
+        : `${value[0] + 1}–${value[1] + 1} riders`;
+    case "distance": {
+      // Precision follows the bin width so the label stays chip/caption
+      // compact: whole km when bins are ≥1 km wide, else one decimal.
+      const fmt = (v) => (range.width >= 1 ? v.toFixed(0) : v.toFixed(1));
+      const lo = range.lo + value[0] * range.width;
+      const hi = range.lo + (value[1] + 1) * range.width;
+      return `${fmt(lo)}–${fmt(hi)} km`;
+    }
     case "cell": {
       const fmt = (c) => `${WEEKDAYS[Math.floor(c / HOURS)]} ${String(c % HOURS).padStart(2, "0")}:00`;
       return summarize(value.map(fmt));

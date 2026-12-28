@@ -57,7 +57,7 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     // Wait for the resource to settle and effects to flush.
     for (let i = 0; i < 200; i++) {
       await new Promise((r) => setTimeout(r, 10));
-      if (dom.window.document.querySelectorAll(".chart-svg").length >= 5) break;
+      if (dom.window.document.querySelectorAll(".chart-svg").length >= 7) break;
     }
 
     const doc = dom.window.document;
@@ -66,7 +66,7 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     // Structure: header, 4 stat cards, filter bar, 4 charts + map, table.
     assert.ok(app.querySelector("h1"), "masthead rendered");
     assert.equal(app.querySelectorAll(".stat").length, 4, "four stat cards");
-    assert.equal(app.querySelectorAll(".chart-svg").length, 5, "four charts + the map");
+    assert.equal(app.querySelectorAll(".chart-svg").length, 7, "six charts + the map");
     assert.equal(app.querySelectorAll(".map-borough").length, 5, "borough polygons (4 boroughs + Rockaways sliver)");
     assert.ok(app.querySelectorAll(".map-cell").length > 200,
       `density grid rendered (${app.querySelectorAll(".map-cell").length} non-empty cells)`);

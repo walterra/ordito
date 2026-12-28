@@ -250,13 +250,14 @@ code {
 /* ---- charts --------------------------------------------------------------- */
 
 /* Charts: the pickup map is the wide left column (spanning both chart
-   rows), and the four statistical charts sit right of it in a 2×2 grid —
-   fare histogram + borough bars on the left column, hour-of-day + the
-   weekday×hour heatmap on the right. Every chart panel is the same height
-   (identical 340×104 viewBoxes), so the rows stay even. */
+   rows), the four statistical charts sit in a 2×2 grid in the middle
+   (fare + borough bars left, hour-of-day + the weekday×hour heatmap right),
+   and the far-right column stacks the two smaller dimensions (pax over
+   distance). Every chart panel is the same height (identical 340×104
+   viewBoxes), so the rows stay even. */
 .charts {
   display: grid;
-  grid-template-columns: 380px repeat(2, minmax(0, 1fr));
+  grid-template-columns: 380px repeat(2, minmax(0, 1fr)) 280px;
   gap: 6px;
 }
 .chart-map { grid-column: 1; grid-row: 1 / span 2; }

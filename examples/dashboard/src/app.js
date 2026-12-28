@@ -32,6 +32,9 @@ import {
   EMPTY_FILTERS,
   DIMENSIONS,
   FARE_BINS,
+  DISTANCE_BINS,
+  PAX_BINS,
+  PAX_RANGE,
   GEO_GRID,
   makeRange,
   filteredIndices,
@@ -164,11 +167,14 @@ function buildDashboard(decoded) {
 
   // Histogram geometry, fixed once from the full dataset.
   const fareRange = makeRange(cols.fare, FARE_BINS);
+  const distRange = makeRange(cols.distance, DISTANCE_BINS);
   const fullCounts = {
     fare: binCounts("fare", cols, null, fareRange),
     hour: binCounts("hour", cols, null, null),
     borough: binCounts("borough", cols, null, null),
     cell: binCounts("cell", cols, null, null),
+    pax: binCounts("pax", cols, null, null),
+    distance: binCounts("distance", cols, null, distRange),
   };
   // Map geometry: 40×40 lon/lat grid density over the fixed GEO_GRID box.
   const fullCells = geoBinCounts(cols, null, GEO_GRID);
@@ -197,30 +203,36 @@ function buildDashboard(decoded) {
   const boroughSel = computed(() => filters().borough);
   const cellSel = computed(() => filters().cell);
   const geoSel = computed(() => filters().geo);
+  const paxSel = computed(() => filters().pax);
+  const distanceSel = computed(() => filters().distance);
 
   // The fully filtered index set (single pass), and per-dimension sets that
   // exclude their own filter so each chart's BARS never filter themselves
   // (crossfilter semantics). Every computed below is one O(n) pass, re-run
   // only when a filter actually changed.
-  const filteredAll = computed(() => filteredIndices(cols, filters(), fareRange));
+  const filteredAll = computed(() =>
+    filteredIndices(cols, filters(), fareRange, null, distRange));
   // Exclude-self counts: what the bars draw (own dimension unfiltered-by-
   // itself, so the distribution stays extensible).
+  const rangeFor = (dim) => (dim === "distance" ? distRange : fareRange);
   const countsFor = (dim) =>
     computed(() =>
       binCounts(
         dim,
         cols,
-        filteredIndices(cols, filters(), fareRange, dim),
-        fareRange,
+        filteredIndices(cols, filters(), fareRange, dim, distRange),
+        rangeFor(dim),
       ),
     );
   const fareCounts = countsFor("fare");
   const hourCounts = countsFor("hour");
   const boroughCounts = countsFor("borough");
   const cellCounts = countsFor("cell");
+  const paxCounts = countsFor("pax");
+  const distanceCounts = countsFor("distance");
   // The map's density excludes its own geo filter (crossfilter semantics).
   const geoCounts = computed(() =>
-    geoBinCounts(cols, filteredIndices(cols, filters(), fareRange, "geo"), GEO_GRID),
+    geoBinCounts(cols, filteredIndices(cols, filters(), fareRange, "geo", distRange), GEO_GRID),
   );
   // Include-self counts: the FULLY filtered set binned by each dimension.
   // These feed the chart header count and the hover readout, so both report
@@ -228,11 +240,13 @@ function buildDashboard(decoded) {
   // The sum of any dimension's include-self counts is the fully filtered
   // row count.
   const selfCountsFor = (dim) =>
-    computed(() => binCounts(dim, cols, filteredAll(), fareRange));
+    computed(() => binCounts(dim, cols, filteredAll(), rangeFor(dim)));
   const fareSelfCounts = selfCountsFor("fare");
   const hourSelfCounts = selfCountsFor("hour");
   const boroughSelfCounts = selfCountsFor("borough");
   const cellSelfCounts = selfCountsFor("cell");
+  const paxSelfCounts = selfCountsFor("pax");
+  const distanceSelfCounts = selfCountsFor("distance");
 
   const totals = computed(() => stats(filteredAll(), cols));
 
@@ -301,6 +315,10 @@ function buildDashboard(decoded) {
   const fareLabel = (b) =>
     `$${(fareRange.lo + b * fareRange.width).toFixed(0)}`;
   const hourLabel = (b) => `${pad2(b)}:00`;
+  // Pax bins are whole rider counts (bin b = b+1 riders); distance uses km.
+  const paxLabel = (b) => `${b + 1}`;
+  const distLabel = (b) =>
+    `${(distRange.lo + b * distRange.width).toFixed(0)} km`;
 
   // ---- charts ---------------------------------------------------------------
   const charts = html`
@@ -362,13 +380,39 @@ function buildDashboard(decoded) {
         onBrush: (cells) => setBrush("cell", cells),
         onClear: () => clearDim("cell"),
       })}
+      ${createRangeHistogram({
+        title: "Passengers",
+        full: fullCounts.pax,
+        filtered: paxCounts,
+        selfFiltered: paxSelfCounts,
+        selected: paxSel,
+        range: PAX_RANGE,
+        dim: "pax",
+        label: paxLabel,
+        onPick: (r) => setRange("pax", r),
+        onBrush: (r) => setBrush("pax", r),
+        onClear: () => clearDim("pax"),
+      })}
+      ${createRangeHistogram({
+        title: "Distance",
+        full: fullCounts.distance,
+        filtered: distanceCounts,
+        selfFiltered: distanceSelfCounts,
+        selected: distanceSel,
+        range: distRange,
+        dim: "distance",
+        label: distLabel,
+        onPick: (r) => setRange("distance", r),
+        onBrush: (r) => setBrush("distance", r),
+        onClear: () => clearDim("distance"),
+      })}
     </section>
   `;
 
   // ---- active-filter bar ----------------------------------------------------
   const chips = computed(() =>
     DIMENSIONS.flatMap((dim) => {
-      const text = describeFilter(dim, filters()[dim], fareRange);
+      const text = describeFilter(dim, filters()[dim], rangeFor(dim));
       if (text === null) return [];
       return [
         html`

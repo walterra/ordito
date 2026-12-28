@@ -23,6 +23,8 @@ import {
 import {
   EMPTY_FILTERS,
   FARE_BINS,
+  DISTANCE_BINS,
+  PAX_BINS,
   GEO_GRID,
   HOURS,
   CELL_COUNT,
@@ -181,8 +183,9 @@ test("rangeBin lands edges in the right bins, clamps, rejects non-finite", () =>
 });
 
 test("binCounts sums to the row count for every dimension", () => {
-  for (const dim of ["fare", "hour", "borough", "cell"]) {
-    const counts = binCounts(dim, cols, null, range);
+  const distRange = makeRange(cols.distance, DISTANCE_BINS);
+  for (const dim of ["fare", "hour", "borough", "cell", "pax", "distance"]) {
+    const counts = binCounts(dim, cols, null, dim === "distance" ? distRange : range);
     const sum = counts.reduce((a, b) => a + b, 0);
     assert.equal(sum, N, `${dim} histogram covers all rows`);
   }
@@ -190,6 +193,8 @@ test("binCounts sums to the row count for every dimension", () => {
   assert.equal(binCounts("borough", cols, null, null).length, BOROUGHS.length);
   assert.equal(binCounts("cell", cols, null, null).length, CELL_COUNT);
   assert.equal(binCounts("fare", cols, null, range).length, FARE_BINS);
+  assert.equal(binCounts("pax", cols, null, null).length, PAX_BINS);
+  assert.equal(binCounts("distance", cols, null, distRange).length, DISTANCE_BINS);
 });
 
 test("binCounts over a subset matches manual counting", () => {
@@ -324,6 +329,46 @@ test("crossfilter exclude: a dimension ignores its own filter", () => {
   }
 });
 
+test("pax and distance dimensions filter, exclude-self, and describe", () => {
+  const distRange = makeRange(cols.distance, DISTANCE_BINS);
+  // Pax: bin b = b+1 riders; a [1,1] filter keeps exactly the 2-rider rows.
+  const paxFilters = { ...EMPTY_FILTERS, pax: [1, 1] };
+  const kept = filteredIndices(cols, paxFilters, range);
+  assert.ok(kept.length > 0 && kept.length < N);
+  for (const i of kept) assert.equal(cols.passengers[i], 2);
+  // Exclude-self: the pax chart's own counts ignore the pax filter, and a
+  // different dimension still applies it.
+  const forPaxChart = filteredIndices(cols, paxFilters, range, "pax");
+  const twoCount = forPaxChart.reduce(
+    (acc, i) => acc + (cols.passengers[i] === 2 ? 1 : 0),
+    0,
+  );
+  assert.equal(twoCount, kept.length);
+  const forHourChart = filteredIndices(cols, paxFilters, range, "hour");
+  for (const i of forHourChart) assert.equal(cols.passengers[i], 2);
+
+  // Distance: bins over km; a [0,0] filter keeps only the shortest bin.
+  const distFilters = { ...EMPTY_FILTERS, distance: [0, 0] };
+  const short = filteredIndices(cols, distFilters, range, null, distRange);
+  assert.ok(short.length > 0 && short.length < N);
+  const edge = distRange.lo + distRange.width;
+  for (const i of short) assert.ok(cols.distance[i] < edge);
+  // Exclude-self and cross-dimension application.
+  const forDistChart = filteredIndices(cols, distFilters, range, "distance", distRange);
+  const shortCount = forDistChart.reduce(
+    (acc, i) => acc + (cols.distance[i] < edge ? 1 : 0),
+    0,
+  );
+  assert.equal(shortCount, short.length);
+  const forPaxChart2 = filteredIndices(cols, distFilters, range, "pax", distRange);
+  for (const i of forPaxChart2) assert.ok(cols.distance[i] < edge);
+
+  // Chips.
+  assert.equal(describeFilter("pax", [1, 1], null), "2 riders");
+  assert.equal(describeFilter("pax", [0, 2], null), "1–3 riders");
+  assert.match(describeFilter("distance", [0, 0], distRange), /^\d+(\.\d)?–\d+(\.\d)? km$/);
+});
+
 test("stats aggregate the filtered set in one pass", () => {
   const idx = filteredIndices(cols, { ...EMPTY_FILTERS, borough: [4] }, range);
   const s = stats(idx, cols);
@@ -375,17 +420,23 @@ test("filtering 200k rows stays under 50ms per pass", () => {
   );
 });
 
-test("per-dimension crossfilter recompute (5 passes) stays under 50ms", () => {
+test("per-dimension crossfilter recompute stays under 50ms", () => {
   const filters = { ...EMPTY_FILTERS, hour: [16, 19], borough: [0, 4] };
-  filteredIndices(cols, filters, range);
+  const distRange = makeRange(cols.distance, DISTANCE_BINS);
+  filteredIndices(cols, filters, range, null, distRange);
   const t0 = performance.now();
-  filteredIndices(cols, filters, range); // numbers panel
-  for (const dim of ["fare", "hour", "borough", "cell"]) {
-    binCounts(dim, cols, filteredIndices(cols, filters, range, dim), range);
+  filteredIndices(cols, filters, range, null, distRange); // numbers panel
+  for (const dim of ["fare", "hour", "borough", "cell", "pax", "distance"]) {
+    binCounts(
+      dim,
+      cols,
+      filteredIndices(cols, filters, range, dim, distRange),
+      dim === "distance" ? distRange : range,
+    );
   }
   const total = performance.now() - t0;
-  assert.ok(total < 50, `5 chart passes took ${total.toFixed(2)}ms`);
-  console.log(`    5 crossfilter passes: ${total.toFixed(2)}ms`);
+  assert.ok(total < 50, `7 chart passes took ${total.toFixed(2)}ms`);
+  console.log(`    7 crossfilter passes: ${total.toFixed(2)}ms`);
 });
 // ---------------------------------------------------------------------------
 // Geo columns (pickup lat/lon): zone model, determinism, correlations.
