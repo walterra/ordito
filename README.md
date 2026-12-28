@@ -45,6 +45,8 @@ Three layers, one graph:
 
 **`swr` windows and optimistic writes.** `swr` defaults to `0`: cached data is stale the moment it settles, so every tracked read fires a background refetch — and a refetch that resolves after an optimistic write overwrites it ("my optimistic update randomly reverts"). While a `mutation({ optimistic })` run's writes are live, their keys are held against revalidation (any inflight refetch is aborted; invalidations mark stale without refetching) and revalidate when the run settles — commit flows through your `invalidates`, rollback re-fetches the truth. Opt out per mutation with `holdRevalidation: false`. For keys that accept optimistic writes, still prefer a nonzero window sized to your server's settle time — e.g. a chat page pinning `swr: 30_000` on its message resources while optimistic appends and streamed deltas race background revalidation. Standalone `updateResource` writes are not transactions and get no hold.
 
+**Subscribing from outside the graph.** Resources implement the kernel's `Versioned` surface: `subscribe()` (untracked listener, returns unsubscribe) and a live monotonic `version`, passed through from the entry's kernel signal. Framework adapters can plug straight in — `useSyncExternalStore(res.subscribe, res.peek)` in React, `subscribe` in Svelte stores, a source in Vue refs — no effect-and-scope bridge, and no writer: resource state is only written by the fetch pipeline and `updateResource()`. `mutation().pending` carries the same `subscribe`/`version` surface (`set`/`update` deliberately excluded) so external stores can watch a mutation's pending flag too.
+
 ## Binding rules (the whole contract)
 
 An interpolated value in `html` is, by context:

@@ -4,7 +4,7 @@
  * success.
  */
 
-import { signal } from "../kernel/signal.ts";
+import { signal, type Versioned } from "../kernel/signal.ts";
 import {
   acquireOptimisticHold,
   applyOptimisticWrite,
@@ -99,8 +99,18 @@ export interface Mutation<I, O> {
    * rolled back to their pre-run snapshots. Concurrent runs are allowed.
    */
   run(input: I): Promise<O>;
-  /** Tracked read of the pending flag. */
-  readonly pending: { (): boolean; peek(): boolean };
+  /**
+   * Tracked read of the pending flag, plus a subscription surface for
+   * external adapters: {@link Versioned} (`subscribe` + monotonic
+   * `version`) on top of the existing `()`/`peek()` reads.
+   *
+   * The writers (`set`, `update`) are deliberately excluded: the mutation
+   * owns the pending flag's transitions (true when a run starts, false
+   * when the last concurrent run ends), and a consumer writing it would
+   * corrupt that bookkeeping. An external store subscribes with
+   * `pending.subscribe` and reads with `pending.peek()`.
+   */
+  readonly pending: Versioned & { (): boolean; peek(): boolean };
   /** Stable identity of this mutation. */
   readonly key: string;
 }
