@@ -40,7 +40,65 @@ export interface ChatMessage {
   readonly role: "user" | "assistant";
   /** The message text (default render inserts it as text, never HTML). */
   readonly content: string;
+  /**
+   * Rich content parts (#115): the multi-part model (text interleaved with
+   * thinking blocks, images and tool call/result blocks). Wins over
+   * `content` when present — {@link messageList}'s default render switches
+   * to the parts renderer, `content` becomes the plain-text fallback for
+   * consumers that project it themselves. Omitted on the simple path:
+   * content-only messages render exactly as before.
+   *
+   * Streaming interop: keep the LIVE stream tail as a trailing `text` part
+   * and rebuild the array per update — reconciliation notices the change
+   * through the parts signature, and an unchanged prefix keeps nothing else
+   * moving (the entry re-renders as a whole, like any changed message).
+   */
+  readonly parts?: ReadonlyArray<ChatMessagePart>;
 }
+
+/* --- content parts (#115) ---------------------------------------------------- */
+
+/** A plain text run: the default render inserts it as text, never HTML. */
+export interface ChatTextPart {
+  readonly kind: "text";
+  readonly text: string;
+}
+
+/**
+ * A reasoning/thinking block. The default render shows it in a collapsed
+ * `<details>`; `collapsed: false` renders it expanded (`open`).
+ */
+export interface ChatThinkingPart {
+  readonly kind: "thinking";
+  readonly text: string;
+  /** Default `true` (collapsed). Set `false` to render `<details open>`.
+   */
+  readonly collapsed?: boolean;
+}
+
+/** An image block: rendered as `<img src alt>` (the default render sets both
+   through attribute slots — no HTML interpolation). */
+export interface ChatImagePart {
+  readonly kind: "image";
+  readonly src: string;
+  readonly alt?: string;
+}
+
+/**
+ * A tool invocation with its (optional) result. `call` and `result` are
+ * opaque to the kit — the app's {@link MessageListOptions.renderTool} slot
+ * projects them (typically into the kit's own {@link toolCard}). The
+ * default render (no slot) shows a collapsed `<details>` with pretty-
+ * printed JSON payloads.
+ */
+export interface ChatToolPart {
+  readonly kind: "tool";
+  readonly call: unknown;
+  readonly result?: unknown;
+}
+
+/** One rich content part of a {@link ChatMessage} (#115). */
+export type ChatMessagePart = ChatTextPart | ChatThinkingPart | ChatImagePart | ChatToolPart;
 
 /** A chat-kit component: the rendered template plus full teardown. */
 export interface ChatKitHandle {
@@ -69,9 +127,21 @@ export interface MessageListOptions {
   /**
    * Render one message. Return a {@link TemplateResult} to use it as the
    * message node verbatim, or a string to render it as the message text
-   * inside the default wrapper. Defaults to rendering `content` as text.
+   * inside the default wrapper. Defaults to rendering `content` as text
+   * (or, when `msg.parts` is present, the parts renderer — see
+   * {@link ChatMessage.parts}).
    */
   readonly render?: (msg: ChatMessage) => TemplateResult | string;
+  /**
+   * Tool-part slot (#115): projects one {@link ChatToolPart} during the
+   * default parts render — typically feeding the kit's {@link toolCard}
+   * (return its `result`). Return a {@link TemplateResult} to use it
+   * verbatim, or a string to render it as the tool payload text. When
+   * omitted, tool parts fall back to a collapsed `<details>` with
+   * pretty-printed JSON of `call`/`result`. Only consulted by the DEFAULT
+   * render: a custom {@link MessageListOptions.render} bypasses it.
+   */
+  readonly renderTool?: (part: ChatToolPart, msg: ChatMessage) => TemplateResult | string;
 }
 
 /** One message's rendered entry: its DOM nodes, optional owned template, and the content signature that produced them. */
@@ -113,12 +183,76 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
   /** message id -> its rendered entry. */
   const entries = new Map<string, MessageEntry>();
 
+  /**
+   * The entry's re-render signature (#115): `content` on the simple path,
+   * the parts array's JSON on the rich path — a growing streaming tail
+   * (the trailing text part) changes the signature, so reconciliation
+   * re-renders exactly the messages that changed.
+   */
+  function entrySig(msg: ChatMessage): string {
+    if (msg.parts === undefined) return msg.content;
+    try {
+      return JSON.stringify(msg.parts) ?? msg.content;
+    } catch {
+      // Cyclic (or otherwise unserializable) payloads: fall back to a
+      // shape signature — content plus the part count — so list changes
+      // still reconcile.
+      return `${msg.content}\u0000${String(msg.parts.length)}`;
+    }
+  }
+
+  /** Render one part for the default parts renderer (#115). */
+  function renderPart(part: ChatMessagePart, msg: ChatMessage): TemplateResult {
+    switch (part.kind) {
+      case "text":
+        return html`<span class="${cls("oc-chat__text")}">${part.text}</span>`;
+      case "thinking":
+        return html`<details
+          class="${cls("oc-chat__thinking")}"
+          open="${part.collapsed === false ? "true" : undefined}"
+        ><summary class="${cls("oc-chat__thinking-label")}">Thinking</summary>${part.text}</details>`;
+      case "image":
+        return html`<img
+          class="${cls("oc-chat__image")}"
+          src="${part.src}"
+          alt="${part.alt}"
+        />`;
+      case "tool": {
+        const slot = options.renderTool;
+        if (slot !== undefined) {
+          const produced = slot(part, msg);
+          return typeof produced === "string"
+            ? html`<div class="${cls("oc-chat__tool")}">${produced}</div>`
+            : produced;
+        }
+        // Default fallback: a collapsed card with the JSON payloads —
+        // the kit's toolCard() needs a name/status the kit cannot know.
+        return html`<details class="${cls("oc-chat__tool")}"><summary class="${cls("oc-chat__tool-label")}">Tool</summary><pre class="${cls("oc-chat__tool-payload")}">${jsonText(part.call)}</pre>${
+          part.result !== undefined
+            ? html`<pre class="${cls("oc-chat__tool-payload")}">${jsonText(part.result)}</pre>`
+            : ""
+        }</details>`;
+      }
+    }
+  }
+
+  /** The default entry for a parts-bearing message (#115). */
+  function partsEntry(msg: ChatMessage): MessageEntry {
+    const parts = msg.parts ?? [];
+    const template = html`<div
+      class="${cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))}"
+      data-message-id="${msg.id}"
+    ><div class="${cls("oc-chat__content")}">${parts.map((part) => renderPart(part, msg))}</div></div>`;
+    return { nodes: [...template.fragment.childNodes], owned: template, sig: entrySig(msg) };
+  }
+
   function defaultEntry(msg: ChatMessage): MessageEntry {
+    if (msg.parts !== undefined) return partsEntry(msg);
     const template = html`<div
       class="${cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))}"
       data-message-id="${msg.id}"
     ><div class="${cls("oc-chat__content")}">${msg.content}</div></div>`;
-    return { nodes: [...template.fragment.childNodes], owned: template, sig: msg.content };
+    return { nodes: [...template.fragment.childNodes], owned: template, sig: entrySig(msg) };
   }
 
   function stringEntry(msg: ChatMessage, text: string): MessageEntry {
@@ -129,7 +263,7 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
     content.className = "oc-chat__content";
     content.textContent = text;
     wrapper.appendChild(content);
-    return { nodes: [wrapper], sig: msg.content };
+    return { nodes: [wrapper], sig: entrySig(msg) };
   }
 
   function createEntry(msg: ChatMessage): MessageEntry {
@@ -137,7 +271,7 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
     const produced = options.render(msg);
     return typeof produced === "string"
       ? stringEntry(msg, produced)
-      : { nodes: [...produced.fragment.childNodes], owned: produced, sig: msg.content };
+      : { nodes: [...produced.fragment.childNodes], owned: produced, sig: entrySig(msg) };
   }
 
   function disposeEntry(entry: MessageEntry): void {
@@ -151,7 +285,7 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
     for (const msg of msgs) {
       seen.add(msg.id);
       const prev = entries.get(msg.id);
-      if (prev !== undefined && prev.sig === msg.content) continue;
+      if (prev !== undefined && prev.sig === entrySig(msg)) continue;
       if (prev !== undefined) disposeEntry(prev);
       entries.set(msg.id, createEntry(msg));
     }
