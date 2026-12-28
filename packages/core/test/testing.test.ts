@@ -160,7 +160,7 @@ test("waitFor sees a resource that expires during its own settle commit (regress
   // Clock that advances 1ms per call while the settle commit is observed —
   // the commit stamps updatedAt from one call, and the tracked read it wakes
   // sees the data one call (1ms) older than the swr=0 window allows. After
-  // that the clock freezes, so exactly one revalidation round is needed.
+  // that the clock freezes.
   let ticks = 0;
   const now = (): number => {
     ticks += 1;
@@ -193,12 +193,13 @@ test("waitFor sees a resource that expires during its own settle commit (regress
     { timeout: 2000 },
   );
 
-  // The read the commit woke marked the entry stale (clock advanced past the
-  // swr=0 window) and revalidated it in the background — before the fix that
-  // revalidation was skipped (the settled fetch still counted as inflight)
-  // and the DOM stuck on "loading" forever, which is exactly the flake this
-  // test replaces with a deterministic failure mode.
-  assert.equal(fetches, 2);
+  // The read the commit woke is suppressed by the settle-pass guard (#123):
+  // the entry stays fresh and the DOM shows the settled data without any
+  // second fetch. Before the settle-pass guard, the commit's read marked the
+  // entry stale and revalidated in the background — and before the earlier
+  // inflight-guard fix that revalidation was skipped and the DOM stuck on
+  // "loading" forever. Either way, "landed" must arrive.
+  assert.equal(fetches, 1);
   assert.equal(greeting.peek().status, "fresh");
   assert.equal(container.querySelector("p")?.textContent, "landed");
 });
