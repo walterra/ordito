@@ -101,6 +101,22 @@ test("renderToString: every static component render serializes", async () => {
   assert.ok(renderedField.includes("type=\"email\""));
   assert.ok(!renderedField.includes("undefined"));
 
+  // Control-attribute passthrough serializes too, and unset attrs stay out.
+  const controlledField = renderToString(
+    field({
+      form,
+      name: "email",
+      label: "Email",
+      control: { name: "email", maxlength: 64, autocomplete: "email", autofocus: true },
+    }),
+  );
+  assert.ok(controlledField.includes("name=\"email\""));
+  assert.ok(controlledField.includes("maxlength=\"64\""));
+  assert.ok(controlledField.includes("autocomplete=\"email\""));
+  assert.ok(controlledField.includes("autofocus"));
+  assert.ok(!controlledField.includes("disabled"));
+  assert.ok(!controlledField.includes("undefined"));
+
   const closedModal = renderToString(
     modal({ open: signal(false), onClose: () => {}, title: "T" }),
   );

@@ -113,7 +113,7 @@ roving `tabindex`, one `role="tabpanel"` per tab:
 
 A status pill: `tone` is `"neutral" | "primary" | "success" | "warning" | "danger" | "info"`.
 
-### `field({ form, name, label, type?, placeholder?, class? })`
+### `field({ form, name, label, type?, placeholder?, class?, control?, ref? })`
 
 The eddo payoff — wire a `createForm` field with zero glue:
 
@@ -134,6 +134,33 @@ channel** (`fields.<name>.error` — client beats async beats server; each resol
 channel clears), an `aria-invalid`/`aria-describedby` pair, and a dirty indicator that
 toggles with the field's dirty state. `type` accepts `"text" | "email" | "password" |
 "number" | "tel" | "url" | "textarea"`.
+
+Two escape hatches reach the rendered control directly — no DOM queries, no
+`querySelector('.oc-field__input').focus()`:
+
+```ts
+field({
+  form,
+  name: "title",
+  label: "Title",
+  control: { name: "title", maxlength: 120, autofocus: true, disabled: submitting() },
+  ref: (el) => el?.focus(),
+});
+```
+
+- **`control`** (`FieldControlAttributes`) forwards `autofocus`, `name`, `maxlength`,
+  `min`, `max`, `autocomplete`, `readonly`, `disabled` onto the rendered
+  input/textarea. Everything the component owns — the two-way `value`, `class`, `id`,
+  `aria-invalid`, `aria-describedby` — is unforwardable (the type rejects it, and the
+  runtime never reads unknown keys). Each key lands as an HTML **attribute**, not an IDL
+  property, so `[disabled]`/`[readonly]` CSS selectors keep matching, SSR/`outerHTML`
+  serialization shows what the DOM reports, and booleans use presence semantics
+  (`false`/omitted = absent; `maxlength: 0` is kept, it is meaningful).
+- **`ref`** is called once with the control element on a microtask after the field is
+  constructed — by then a synchronously mounted template has the element in the
+  document, so `el.focus()` works directly. On dispose it is called once with `null`
+  (or never, if the field was disposed before the callback fired). It is the hook for
+  anything attributes can't express: focus, scroll, measuring.
 
 ### `navbar({ brand?, items?, class? })`
 

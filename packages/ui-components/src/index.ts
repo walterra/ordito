@@ -35,7 +35,12 @@ export { dropdown, type DropdownOptions, type DropdownItem } from "./dropdown.ts
 export { popover, type PopoverOptions } from "./popover.ts";
 export { tabs, type TabsOptions, type Tab } from "./tabs.ts";
 export { badge, type BadgeOptions, type BadgeTone } from "./badge.ts";
-export { field, type FieldOptions, type FieldType } from "./field.ts";
+export {
+  field,
+  type FieldOptions,
+  type FieldType,
+  type FieldControlAttributes,
+} from "./field.ts";
 export { navbar, type NavbarOptions, type NavbarItem } from "./navbar.ts";
 export { uiStyles } from "./styles.ts";
 export { cx, cls } from "./classes.ts";
