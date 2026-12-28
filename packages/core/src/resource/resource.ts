@@ -12,6 +12,7 @@ import {
   applyOptimisticWrite,
   forEachEntry,
   getEntry,
+  invalidateEntry,
   peekEntry,
   type CacheEntry,
 } from "./cache.ts";
@@ -56,6 +57,21 @@ export interface ResourceOptions<T = unknown> {
    * Ms window during which cached data reads as "fresh". Outside it, a read
    * marks the data "stale" and fires one background refresh per window.
    * Default 0.
+   *
+   * CAREFUL with `swr: 0` + optimistic writes: the default zero-length
+   * window means cached data is stale the moment it settles, so every
+   * tracked read fires a background refetch. A refetch that resolves after
+   * an optimistic write (`mutation({ optimistic })`, `updateResource`)
+   * overwrites it — last-writer semantics — which reads as "my optimistic
+   * update randomly reverts". While a mutation's optimistic write is live
+   * its own invalidations and swr-window reads hold the refetch (it fires
+   * when the run settles); opt out per mutation with
+   * `mutation({ holdRevalidation: false })`. Standalone `updateResource`
+   * writes are never protected: they are not transactions. For keys that
+   * accept optimistic writes, prefer a nonzero window sized to the server's
+   * settle time — e.g. a chat page streaming message deltas over a
+   * connection while optimistic appends land client-side pins a 30s window
+   * so background revalidation never races the stream.
    */
   swr?: number;
   /** Seed the cache entry (e.g. from an SSR payload). */
@@ -147,19 +163,25 @@ export function resource<T>(
       return state;
     }
     // SWR window passed: mark stale (once) and revalidate in the background.
+    // While a live optimistic write holds the entry, the stale mark stands
+    // but the refetch is suppressed: the pending revalidation is recorded and
+    // fires when the mutation run settles (see invalidateEntry).
     const expired = state.updatedAt > 0 && clock() - state.updatedAt > swr;
-    if (expired && state.status !== "stale") {
-      state = { status: "stale", data: state.data, error: state.error, updatedAt: state.updatedAt };
-      entry.stateSignal.set(state);
-    }
-    if (
-      expired &&
-      state.status === "stale" &&
-      entry.inflight === undefined &&
-      clock() - entry.lastBackgroundAt > swr
-    ) {
-      entry.lastBackgroundAt = clock();
-      startFetch(false);
+    if (expired) {
+      if (state.status !== "stale") {
+        state = { status: "stale", data: state.data, error: state.error, updatedAt: state.updatedAt };
+        entry.stateSignal.set(state);
+      }
+      if (entry.optimisticHolds > 0) {
+        entry.deferredRevalidation = true;
+      } else if (
+        state.status === "stale" &&
+        entry.inflight === undefined &&
+        clock() - entry.lastBackgroundAt > swr
+      ) {
+        entry.lastBackgroundAt = clock();
+        startFetch(false);
+      }
     }
     return state;
   };
@@ -241,20 +263,6 @@ export function peekResource<T>(key: string): T | undefined {
   const entry = peekEntry(key);
   if (entry === undefined) return undefined;
   return (entry.stateSignal.peek() as ResourceState<T>).data;
-}
-
-/** Mark an entry stale (when it holds data) and kick its own fetcher. Returns whether it was invalidated. */
-function invalidateEntry(entry: CacheEntry<unknown>): boolean {
-  const state = entry.stateSignal.peek();
-  if (state.status === "pending" || state.data === undefined) return false;
-  entry.stateSignal.set({
-    status: "stale",
-    data: state.data,
-    error: state.error,
-    updatedAt: state.updatedAt,
-  });
-  void entry.refetch?.();
-  return true;
 }
 
 /**

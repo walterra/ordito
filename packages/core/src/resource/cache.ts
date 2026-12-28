@@ -26,6 +26,19 @@ export interface CacheEntry<T> {
   updatedAt: number;
   /** Time of the last background (swr) refresh, for the once-per-window guard; 0 if none. */
   lastBackgroundAt: number;
+  /**
+   * Number of live optimistic writes on this key from mutation runs with
+   * `holdRevalidation` enabled. While > 0, invalidations and swr-window
+   * reads mark the entry stale WITHOUT refetching: the deferred revalidation
+   * fires when the mutation run settles (see acquire/releaseOptimisticHold).
+   */
+  optimisticHolds: number;
+  /**
+   * True when a revalidation was suppressed while the entry was held (an
+   * expired swr-window read or an invalidate call): consumed and fired by
+   * the release that drains the hold count to zero.
+   */
+  deferredRevalidation: boolean;
 }
 
 // Entries are heterogeneous; the map type is erased and casts happen at the boundaries.
@@ -42,6 +55,8 @@ export function getEntry<T>(key: string, initial: ResourceState<T>): CacheEntry<
     stateSignal: signal(initial),
     updatedAt: initial.updatedAt,
     lastBackgroundAt: 0,
+    optimisticHolds: 0,
+    deferredRevalidation: false,
   };
   registry.set(key, entry as unknown as CacheEntry<never>);
   return entry;
@@ -96,6 +111,78 @@ export function snapshotEntries(): SnapshotEntry[] {
     });
   }
   return snapshots;
+}
+
+/**
+ * Mark an entry stale (when it holds data) and kick its own fetcher.
+ *
+ * Mutation-aware revalidation: while the entry is held by a live optimistic
+ * write (optimisticHolds > 0), the stale mark stands but the refetch is
+ * suppressed — the entry records the pending revalidation instead, and it
+ * fires when the hold count drains (the mutation run settles). Returns
+ * whether the entry was invalidated.
+ */
+export function invalidateEntry(entry: CacheEntry<unknown>): boolean {
+  const state = entry.stateSignal.peek();
+  if (state.status === "pending" || state.data === undefined) return false;
+  entry.stateSignal.set({
+    status: "stale",
+    data: state.data,
+    error: state.error,
+    updatedAt: state.updatedAt,
+  });
+  if (entry.optimisticHolds > 0) {
+    entry.deferredRevalidation = true;
+    return true;
+  }
+  void entry.refetch?.();
+  return true;
+}
+
+/**
+ * Acquire a mutation hold on the entry for `key`: while held, revalidation
+ * is suppressed (mark-stale-without-refetch) so a concurrent or background
+ * refetch cannot settle over a live optimistic write.
+ *
+ * Called on a run's FIRST write to the key (the hold count tracks concurrent
+ * runs). The first hold also aborts any inflight fetch and clears its
+ * bookkeeping, so a fetch already in flight when the optimistic write lands
+ * is neutralized instead of clobbering it on its late settle.
+ */
+export function acquireOptimisticHold(key: string): void {
+  const entry = peekEntry(key);
+  if (entry === undefined) return;
+  if (entry.inflight !== undefined) {
+    // The inflight fetch is a suppressed revalidation: record that the entry
+    // wants one so the release that drains the hold revalidates it.
+    entry.controller?.abort();
+    entry.inflight = undefined;
+    entry.controller = undefined;
+    entry.forced = false;
+    entry.deferredRevalidation = true;
+  }
+  entry.optimisticHolds += 1;
+}
+
+/**
+ * Release a mutation hold on the entry for `key` (once per key per run).
+ * When the hold count drains to zero, the deferred revalidation fires when
+ * `revalidate` is true (a rollback restoring pre-write state) or when a
+ * revalidation was suppressed while the entry was held; while other runs
+ * still hold the key, the request is deferred until their settles drain it.
+ */
+export function releaseOptimisticHold(key: string, revalidate: boolean): void {
+  const entry = peekEntry(key);
+  if (entry === undefined) return;
+  if (entry.optimisticHolds > 0) entry.optimisticHolds -= 1;
+  if (entry.optimisticHolds > 0) {
+    if (revalidate) entry.deferredRevalidation = true;
+    return;
+  }
+  if (revalidate || entry.deferredRevalidation) {
+    entry.deferredRevalidation = false;
+    invalidateEntry(entry);
+  }
 }
 
 /**
@@ -164,6 +251,8 @@ export function restoreEntry<T>(key: string, state: ResourceState<T>): void {
     stateSignal: signal(state),
     updatedAt: state.updatedAt,
     lastBackgroundAt: 0,
+    optimisticHolds: 0,
+    deferredRevalidation: false,
   };
   registry.set(key, entry as unknown as CacheEntry<never>);
 }
