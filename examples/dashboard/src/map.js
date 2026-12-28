@@ -45,6 +45,7 @@
  */
 
 import { effect, effectScope, html, signal } from "@orditojs/core";
+import { boxFilter } from "@orditojs/charts";
 import { GEO_GRID, geoCellOf, describeFilter } from "./filters.js";
 import { BOROUGH_SHAPES } from "../data/base-layer.js";
 import {
@@ -335,10 +336,17 @@ function attachBoxBrush(svg, opts) {
  * @param opts.filtered         Signal<Int32Array> filtered density (this
  *                               map's geo dimension excluded from its own
  *                               filter)
- * @param opts.selected         Signal<[minLat, maxLat, minLon, maxLon] | null>
- * @param opts.boroughSelected  Signal<readonly number[] | null> — the borough
- *                               filter, for polygon highlight state
- * @param opts.onBrush          (geoBox) => void — live drag-brush commit
+ * @param opts.selected         @orditojs/charts geo box-filter value —
+ *                               { kind: "box", box: [minLat, maxLat, minLon,
+ *                               maxLon] } — or null (the shape the package's
+ *                               crossfilter writes; the gesture itself stays
+ *                               hand-rolled, see the header note)
+ * @param opts.boroughSelected  @orditojs/charts membership filter value —
+ *                               { kind: "members", values } — or null; the
+ *                               borough filter, for polygon highlight state
+ * @param opts.onBrush          @orditojs/charts geo box-filter value — live
+ *                               drag-brush commit (boxFilter over
+ *                               [minLat, maxLat, minLon, maxLon])
  * @param opts.onToggleBorough  (id) => void — polygon/marker click
  * @param opts.onClear          () => void — double-click clears the geo box
  */
@@ -640,10 +648,11 @@ export function createGeoMap(opts) {
       band.setAttribute("visibility", "hidden");
       return;
     }
-    band.setAttribute("x", pxOf(sel[2]).toFixed(1));
-    band.setAttribute("y", pyOf(sel[1]).toFixed(1));
-    band.setAttribute("width", Math.max(0, pxOf(sel[3]) - pxOf(sel[2])).toFixed(1));
-    band.setAttribute("height", Math.max(0, pyOf(sel[0]) - pyOf(sel[1])).toFixed(1));
+    const [minLat, maxLat, minLon, maxLon] = sel.box;
+    band.setAttribute("x", pxOf(minLon).toFixed(1));
+    band.setAttribute("y", pyOf(maxLat).toFixed(1));
+    band.setAttribute("width", Math.max(0, pxOf(maxLon) - pxOf(minLon)).toFixed(1));
+    band.setAttribute("height", Math.max(0, pyOf(minLat) - pyOf(maxLat)).toFixed(1));
     band.setAttribute("visibility", "visible");
   };
 
@@ -698,11 +707,11 @@ export function createGeoMap(opts) {
         el.style.stroke = on ? "#ffffffcc" : (el.classList.contains("map-marker") ? "#0b0e14" : LAND_STROKE);
       };
       for (const path of boroughPaths) {
-        const on = bor !== null && bor.includes(Number(path.dataset.borough));
+        const on = bor !== null && bor.values.includes(Number(path.dataset.borough));
         apply(path, on);
       }
       for (const dot of markerDots) {
-        const on = bor !== null && bor.includes(Number(dot.dataset.borough));
+        const on = bor !== null && bor.values.includes(Number(dot.dataset.borough));
         apply(dot, on);
       }
     });
@@ -763,17 +772,18 @@ export function createGeoMap(opts) {
     if (p2 === null) return null;
     const tolX = EDGE_GRAB_PX / s;
     const tolY = EDGE_GRAB_PX / s;
-    const x0 = pxOf(sel[2]);
-    const x1 = pxOf(sel[3]);
-    const y0 = pyOf(sel[1]); // top = maxLat
-    const y1 = pyOf(sel[0]); // bottom = minLat
+    const [minLat, maxLat, minLon, maxLon] = sel.box;
+    const x0 = pxOf(minLon);
+    const x1 = pxOf(maxLon);
+    const y0 = pyOf(maxLat); // top = maxLat
+    const y1 = pyOf(minLat); // bottom = minLat
     const inX = p2.x >= x0 && p2.x <= x1;
     const inY = p2.y >= y0 && p2.y <= y1;
-    if (Math.abs(p2.x - x0) <= tolX && inY) return { mode: "resize-lon-lo", base: sel };
-    if (Math.abs(p2.x - x1) <= tolX && inY) return { mode: "resize-lon-hi", base: sel };
-    if (Math.abs(p2.y - y0) <= tolY && inX) return { mode: "resize-lat-hi", base: sel };
-    if (Math.abs(p2.y - y1) <= tolY && inX) return { mode: "resize-lat-lo", base: sel };
-    if (inX && inY) return { mode: "move", base: sel };
+    if (Math.abs(p2.x - x0) <= tolX && inY) return { mode: "resize-lon-lo", base: sel.box };
+    if (Math.abs(p2.x - x1) <= tolX && inY) return { mode: "resize-lon-hi", base: sel.box };
+    if (Math.abs(p2.y - y0) <= tolY && inX) return { mode: "resize-lat-hi", base: sel.box };
+    if (Math.abs(p2.y - y1) <= tolY && inX) return { mode: "resize-lat-lo", base: sel.box };
+    if (inX && inY) return { mode: "move", base: sel.box };
     return null;
   };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -790,16 +800,16 @@ export function createGeoMap(opts) {
         const spanLon = maxLon - minLon;
         const nLo = clamp(minLat + dLat, extent.lat0, extent.lat1 - spanLat);
         const nW = clamp(minLon + dLon, extent.lon0, extent.lon1 - spanLon);
-        return [nLo, nLo + spanLat, nW, nW + spanLon];
+        return boxFilter([nLo, nLo + spanLat, nW, nW + spanLon]);
       }
       case "resize-lon-lo":
-        return [minLat, maxLat, clamp(minLon + dLon, extent.lon0, maxLon), maxLon];
+        return boxFilter([minLat, maxLat, clamp(minLon + dLon, extent.lon0, maxLon), maxLon]);
       case "resize-lon-hi":
-        return [minLat, maxLat, minLon, clamp(maxLon + dLon, minLon, extent.lon1)];
+        return boxFilter([minLat, maxLat, minLon, clamp(maxLon + dLon, minLon, extent.lon1)]);
       case "resize-lat-hi":
-        return [minLat, clamp(maxLat + dLat, minLat, extent.lat1), minLon, maxLon];
+        return boxFilter([minLat, clamp(maxLat + dLat, minLat, extent.lat1), minLon, maxLon]);
       default:
-        return [clamp(minLat + dLat, extent.lat0, maxLat), maxLat, minLon, maxLon];
+        return boxFilter([clamp(minLat + dLat, extent.lat0, maxLat), maxLat, minLon, maxLon]);
     }
   };
 
@@ -825,7 +835,9 @@ export function createGeoMap(opts) {
 
   attachBoxBrush(svg, {
     posFromEvent,
-    select: boxFromPos,
+    // The gesture emits @orditojs/charts box-filter values end-to-end, so
+    // the band preview and the committed filter share one shape.
+    select: (a, b) => boxFilter(boxFromPos(a, b)),
     preview: renderBand,
     onBrush,
     onClick: clickShape,

@@ -493,6 +493,57 @@ test("dashboard brush gestures", async (t) => {
     });
 
     // -----------------------------------------------------------------------
+    // Map: 2-D box brush (the hand-rolled gesture, on boxFilter values).
+    // -----------------------------------------------------------------------
+
+    await t.test("map box brush: drag creates the box, drag inside moves it", async () => {
+      await clearAll();
+      const mapChart = chartByTitle("Pickup map");
+      const mapSvg = mapChart.querySelector("svg");
+      // The map's viewBox is data-extent derived (0 0 340 H); give the svg
+      // exactly that geometry so client px map 1:1 to viewBox units.
+      const vb = mapSvg.getAttribute("viewBox").split(/\s+/).map(Number);
+      const H = vb[3];
+      stubRect(mapSvg, 340, H);
+      const mx = (fx) => 340 * fx;
+      const my = (fy) => H * fy;
+
+      // Create-new: drag a rectangle.
+      ptr(mapSvg, "pointerdown", mx(0.42), my(0.30));
+      ptr(mapSvg, "pointermove", mx(0.62), my(0.52));
+      await settle();
+      ptr(mapSvg, "pointerup", mx(0.62), my(0.52));
+      await settle();
+      assert.equal(chips().length, 1, "one geo chip");
+      assert.match(chipText(), /geo .* lat, .* lon/);
+      const band = bandOf(mapSvg);
+      assert.equal(band.visible, true, "brush band visible");
+      assert.ok(band.w > 0 && band.h > 0, "band covers the brushed box");
+      assert.notEqual(shownStat(), "200,000", "geo filter cross-filtered the dashboard");
+
+      // Manipulate: a press INSIDE the box moves it (the band tracks live).
+      // The drag delta is +0.05 in both axes → the band translates by
+      // exactly that many viewBox units (the projection is linear, scale 1).
+      const before = bandOf(mapSvg);
+      ptr(mapSvg, "pointerdown", mx(0.52), my(0.41));
+      ptr(mapSvg, "pointermove", mx(0.57), my(0.46));
+      await settle();
+      const moved = bandOf(mapSvg);
+      assert.equal(chips().length, 1, "moving keeps exactly one geo filter");
+      assert.ok(Math.abs(moved.x - (before.x + 0.05 * 340)) < 1e-6, "band translated right with the drag");
+      assert.ok(Math.abs(moved.y - (before.y + 0.05 * H)) < 1e-6, "band translated down with the drag");
+      ptr(mapSvg, "pointerup", mx(0.57), my(0.46));
+      await settle();
+      assert.equal(chips().length, 1, "release keeps the moved box");
+
+      // Double-click clears the geo dimension.
+      mapSvg.dispatchEvent(new dom.window.MouseEvent("dblclick", { bubbles: true }));
+      await settle();
+      assert.equal(chips().length, 0, "double-click clears the geo filter");
+      assert.equal(bandOf(mapSvg).visible, false, "band hidden after clear");
+    });
+
+    // -----------------------------------------------------------------------
     // Header counts include the chart's own filter (regression: brushing the
     // hour chart used to leave its header at "200,000 / 200,000").
     // -----------------------------------------------------------------------

@@ -3,15 +3,16 @@
 The flagship demo for [ordito](../../README.md): an interactive
 **crossfilter dashboard** over 200,000 synthetic NYC yellow-taxi trips, with
 **zero third-party dependencies**. No bundler, no chart library, no vDOM —
-just the workspace's own `@orditojs/core`, plain ES modules, and hand-rolled
-SVG.
+just the workspace's own `@orditojs/core` and `@orditojs/charts`, plain ES
+modules, and hand-rolled SVG rendering.
 
 ## What it proves
 
-- **Zero-dep reactivity at scale** — one `signal` holds the filter state;
-  `computed`s derive the filtered row set (a single pass over the table each)
-  and every chart's counts; `effect`s repaint the SVG overlays. A filter
-  change touches exactly the effects that read the changed signal.
+- **Zero-dep reactivity at scale** — an `@orditojs/charts` crossfilter holds
+  the filter state in one `signal`; `computed`s derive the filtered row set
+  (a single pass over the table each) and every chart's counts; `effect`s
+  repaint the SVG overlays. A filter change touches exactly the effects that
+  read the changed signal.
 - **The data plane end-to-end** — the dataset ships as one ordito IPC buffer
   (`encodeTable`), is fetched with a live progress bar inside a keyed
   `resource()`, and decodes with `decodeTable()` into typed-array columns that
@@ -34,7 +35,7 @@ node server.mjs                 # → http://localhost:4173  (PORT=… to overri
 ```
 
 Tests (from the repo root; `examples/dashboard` is a workspace package so
-`@orditojs/core` and `jsdom` resolve):
+`@orditojs/core`, `@orditojs/charts` and `jsdom` resolve):
 
 ```sh
 node --test examples/dashboard/test/*.test.mjs
@@ -76,7 +77,9 @@ The correlations are the point — cross-filtering *reveals structure*:
 
 ## Charts & filters
 
-Six SVG charts (hand-rolled rects, fixed scale from the full dataset):
+Six SVG charts (hand-rolled rects, fixed scale from the full dataset; the
+brush gesture, band hit-tests and the crossfilter itself come from
+`@orditojs/charts`):
 **fare histogram** (36 bins, p98 ceiling), **pickup hour of day**, **borough
 bars**, **weekday × hour heatmap**, **passengers** (one bin per rider count)
 and **distance** (30 bins over km, p98 ceiling) — plus a hand-drawn
@@ -147,21 +150,28 @@ filters = signal({ fare, hour, borough, cell })  ◀── chart interactions
         virtualKeyed(filteredWindowedSource) ── only visible rows in the DOM
 ```
 
-Everything lives in four plain modules: `src/filters.js` (pure crossfilter
-core — importable from Node and the browser), `src/charts.js` (SVG chart
-components on `html`/`effectScope`), `src/map.js` (the pickup map + its
-2-D box-brush gesture), `src/app.js` (signals → computeds → effects).
-`index.html` resolves `@orditojs/core` through an import map pointed
-straight at `packages/core/dist/` — the demo imports the workspace, nothing
-else.
+Everything lives in four plain modules: `src/filters.js` (the dataset layer —
+binning, density grids, chip labels — and the trip crossfilter built on
+`@orditojs/charts`' `createCrossfilter`, importable from Node and the
+browser), `src/charts.js` (SVG chart components on `html`/`effectScope`, with
+`@orditojs/charts`' `attachBrush` + band math), `src/map.js` (the pickup map
++ its 2-D box-brush gesture), `src/app.js` (signals → computeds → effects).
+`index.html` resolves `@orditojs/core` and `@orditojs/charts` through an
+import map pointed straight at `packages/core/dist/` and
+`packages/charts/dist/` — the demo imports the workspace, nothing else.
 
 ## Performance (from `test/filters.test.mjs`, Node 24+)
 
 | operation | time |
 |---|---|
-| filter pass over 200,000 rows | **~7 ms** (budget: 50 ms) |
-| full crossfilter recompute (5 single passes: numbers panel + 4 charts) | **~27 ms** |
+| filter pass over 200,000 rows | **~10–25 ms** (budget: 50 ms) |
+| full crossfilter recompute (7 single passes: numbers panel + 6 charts) | **~100 ms** |
 | dataset on the wire | 7.6 MiB, decoded zero-copy into typed-array views |
+
+The filter passes run through `@orditojs/charts`' general-purpose crossfilter
+(one pass of cheap column reads per active dimension), not the demo's former
+hand-tuned hot loop — a deliberate trade of a few milliseconds per pass for
+not maintaining a second crossfilter implementation.
 
 The jsdom tests (`test/app-smoke.test.mjs`, `test/brush.test.mjs`) boot the
 real app against the real dataset: the smoke test asserts the rendered

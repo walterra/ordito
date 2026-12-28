@@ -3,6 +3,18 @@
  * layer (`html` / `effectScope`). No chart library, no canvas: every bar is
  * a reactive binding.
  *
+ * The INTERACTION layer comes from @orditojs/charts: the pointer-brush
+ * gesture (attachBrush), the band/box hit tests and their move/resize
+ * transforms (hitBand / dragBand / selectRange / spanIds), and the filter
+ * values themselves (rangeFilter / membersFilter). What stays hand-rolled
+ * here is the RENDER: the classic crossfilter presentation — muted full bars
+ * plus live accent bars on a fixed scale, brush-band overlays, the adaptive
+ * viewBox, and the header/hover readout conventions — is something the
+ * package's render-only chart primitives do not express (see the report in
+ * the PR). Heatmap keep/hit-test and drag transforms stay local too: they
+ * work in integer cell-grid space with per-axis edge tolerances, which the
+ * package's continuous-space hitBox/dragBox does not model.
+ *
  * Each chart renders TWO series on a fixed scale derived from the FULL
  * dataset: muted bars for the full counts, accent bars for the current
  * filtered counts (classic crossfilter presentation). Every chart draws its
@@ -33,6 +45,17 @@
  */
 
 import { effect, effectScope, html, signal } from "@orditojs/core";
+import {
+  attachBrush,
+  clampSpan,
+  dragBand,
+  hitBand,
+  membersFilter,
+  rangeFilter,
+  selectRange,
+  spanIds,
+  EDGE_GRAB_PX,
+} from "@orditojs/charts";
 import { WEEKDAYS, CELL_COUNT, HOURS, WEEK, describeFilter } from "./filters.js";
 
 /** SVG coordinate system shared by all charts: every chart is VB_W wide and
@@ -92,24 +115,20 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
-/** Wrap a chart's effects in a TemplateResult the app can mount + dispose. */
-function chartResult(bodyTemplate, effects) {
+/** Wrap a chart's effects (and any listener disposers) in a TemplateResult
+ *  the app can mount + dispose. */
+function chartResult(bodyTemplate, effects, extraDisposers = []) {
   const scope = effectScope();
   scope.run(() => effects());
   return {
     fragment: bodyTemplate.fragment,
     dispose: () => {
+      for (const dispose of extraDisposers) dispose();
       scope.dispose();
       bodyTemplate.dispose();
     },
   };
 }
-
-/** Movement below this (client px) counts as a click, not a drag. */
-const DRAG_SLOP_PX = 4;
-
-/** Distance from a band edge (client px) that grabs it for resizing. */
-const EDGE_GRAB_PX = 6;
 
 /**
  * Pointer position in viewBox units, plus the viewBox-units-per-client-px
@@ -129,121 +148,6 @@ function pointerInVB(svg, e, vbH) {
   };
 }
 
-/** Translate `lo + d` clamped so a [lo, hi] window stays in [0, max] and
- *  never inverts (lo <= hi). Used by the move/resize transforms below. */
-function shiftClamp(lo, hi, d, max) {
-  return Math.max(0, Math.min(max - (hi - lo), lo + d));
-}
-
-/** requestAnimationFrame with a setTimeout fallback (jsdom / non-visual envs). */
-function scheduleFrame(fn) {
-  if (typeof requestAnimationFrame === "function") {
-    const id = requestAnimationFrame(fn);
-    return { cancel: () => cancelAnimationFrame(id) };
-  }
-  const id = setTimeout(fn, 16);
-  return { cancel: () => clearTimeout(id) };
-}
-
-/**
- * Pointer-brush gesture shared by every chart.
- *
- * pointerdown starts a selection; pointermove extends it and live-commits the
- * dimension's filter through `onBrush`, throttled to at most ONE write per
- * animation frame (the band overlay tracks every raw pointermove via
- * `preview`; only the filter signal write is frame-throttled); pointerup
- * finalizes synchronously. Pointer events + setPointerCapture make touch and
- * pen work and keep the gesture alive when the pointer leaves the chart —
- * positions are clamped by posFromEvent, so out-of-bounds drags pin to the
- * edge, and the pointerup on the captured element finalizes a release that
- * happens outside the chart.
- *
- * A pointerdown that lands ON the existing brush band (if any) is a
- * manipulation, not a new selection: `hitTest(e, pos)` inspects the current
- * selection at press time and returns a hit descriptor (move, or resize of
- * one edge) or null for create-new; `dragHit(hit, start, now)` then maps the
- * drag onto the base selection it captured. Everything else runs the
- * create-new path through `select`.
- *
- * opts:
- * - posFromEvent(e) => number | null  clamped position under the pointer
- * - select(start, now) => value       selection value for a (start, now) pair
- * - preview(value) => void            draw the overlay band immediately
- * - onBrush(value)                    live commit of the filter value
- * - onClick(pos)                      pointer gesture without drag movement
- * - onClear()                         double-click clears the dimension
- * - hitTest(e, pos) => hit | null     grab an existing selection (optional)
- * - dragHit(hit, start, now) => value transform a grab-drag (optional)
- */
-function attachBrush(svg, opts) {
-  const { posFromEvent, select, preview, onBrush, onClick, onClear, hitTest, dragHit } = opts;
-  let gesture = null;
-  let frame = null;
-  let queued = null;
-
-  const flush = () => {
-    frame = null;
-    if (queued === null) return;
-    const value = queued;
-    queued = null;
-    onBrush(value);
-  };
-  const cancelFrame = () => {
-    if (frame !== null) frame.cancel();
-    frame = null;
-    queued = null;
-  };
-
-  svg.addEventListener("pointerdown", (e) => {
-    if (e.button !== undefined && e.button !== 0) return;
-    const pos = posFromEvent(e);
-    if (pos === null) return;
-    // A press on the existing band grabs it (move / resize that edge);
-    // anywhere else starts a fresh create-new selection.
-    const hit = hitTest === undefined ? null : hitTest(e, pos);
-    gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, start: pos, moved: false, hit };
-    e.preventDefault();
-    // Capture so moves/releases keep coming to the chart even once the
-    // pointer slides off it (or the page). jsdom lacks the API — best effort.
-    try { svg.setPointerCapture?.(e.pointerId); } catch { /* unsupported */ }
-  });
-
-  svg.addEventListener("pointermove", (e) => {
-    if (gesture === null || e.pointerId !== gesture.id) return;
-    const dx = e.clientX - gesture.x;
-    const dy = e.clientY - gesture.y;
-    if (!gesture.moved && dx * dx + dy * dy < DRAG_SLOP_PX * DRAG_SLOP_PX) return;
-    gesture.moved = true;
-    const pos = posFromEvent(e);
-    if (pos === null) return; // outside the chart: keep the last clamped pos
-    const value = gesture.hit !== null
-      ? dragHit(gesture.hit, gesture.start, pos)
-      : select(gesture.start, pos);
-    preview(value); // the band tracks the pointer on every raw move …
-    queued = value; // … the filter signal itself commits at most once per frame
-    if (frame === null) frame = scheduleFrame(flush);
-  });
-
-  const finish = (e) => {
-    if (gesture === null || e.pointerId !== gesture.id) return;
-    const { start, moved, hit } = gesture;
-    gesture = null;
-    cancelFrame(); // never let a queued frame clobber the final value
-    try { svg.releasePointerCapture?.(e.pointerId); } catch { /* unsupported */ }
-    if (moved) {
-      const pos = posFromEvent(e) ?? start;
-      const value = hit !== null ? dragHit(hit, start, pos) : select(start, pos);
-      preview(value);
-      onBrush(value); // synchronous final commit (release outside lands here)
-    } else {
-      onClick(start); // click without drag: the classic toggle path
-    }
-  };
-  svg.addEventListener("pointerup", finish);
-  svg.addEventListener("pointercancel", finish);
-  svg.addEventListener("dblclick", () => onClear?.());
-}
-
 /**
  * Range histogram (fare, hours, distance).
  *
@@ -256,7 +160,8 @@ function attachBrush(svg, opts) {
  *                         filtered set (own dimension INCLUDED) — drives the
  *                         header count and the hover readout
  * @param opts.dim        dimension name (for the active-range label)
- * @param opts.selected   Signal<[lo,hi] | null> — the active filter range
+ * @param opts.selected   Signal<FilterValue | null> — the active filter
+ *                       (a rangeFilter over bin indices, or null)
  * @param opts.onPick     (range) => void — commit a single-bin click selection
  * @param opts.onBrush    (range) => void — live drag-brush commit
  * @param opts.onClear    () => void — double-click clears the dimension
@@ -318,8 +223,8 @@ export function createRangeHistogram(opts) {
     if (sel === null) {
       band.setAttribute("visibility", "hidden");
     } else {
-      band.setAttribute("x", String(PLOT_X + sel[0] * binW));
-      band.setAttribute("width", String((sel[1] - sel[0] + 1) * binW));
+      band.setAttribute("x", String(PLOT_X + sel.lo * binW));
+      band.setAttribute("width", String((sel.hi - sel.lo + 1) * binW));
       band.setAttribute("y", String(PLOT_Y));
       band.setAttribute("height", String(plotHeight(curVbH)));
       band.setAttribute("visibility", "visible");
@@ -406,7 +311,7 @@ export function createRangeHistogram(opts) {
     effect(() => {
       const sel = selected();
       for (let b = 0; b < count; b++) {
-        const on = sel !== null && b >= sel[0] && b <= sel[1];
+        const on = sel !== null && b >= sel.lo && b <= sel.hi;
         filterBars[b].classList.toggle("bar-selected", on);
       }
       renderBand(sel);
@@ -436,7 +341,8 @@ export function createRangeHistogram(opts) {
     return bin < 0 ? 0 : bin >= count ? count - 1 : bin;
   };
   // ----- manipulating an existing selection: move / resize ------------------
-  // The grab test runs in viewBox units at pointerdown: within EDGE_GRAB_PX
+  // The grab test and the drag transforms are @orditojs/charts' band math:
+  // the grab test runs in viewBox units at pointerdown — within EDGE_GRAB_PX
   // (client px) of a band edge grabs that edge for resizing, otherwise a
   // press inside the band grabs the whole selection for moving; anything
   // else is a create-new drag. The transforms translate the captured base
@@ -446,32 +352,23 @@ export function createRangeHistogram(opts) {
     if (sel === null) return null;
     const p = pointerInVB(svg, e, vbNow());
     if (p === null) return null;
-    const tol = EDGE_GRAB_PX * p.kx;
-    const left = PLOT_X + sel[0] * binW;
-    const right = PLOT_X + (sel[1] + 1) * binW;
-    if (Math.abs(p.x - left) <= tol) return { mode: "resize-lo", base: sel };
-    if (Math.abs(p.x - right) <= tol) return { mode: "resize-hi", base: sel };
-    if (p.x >= left && p.x <= right) return { mode: "move", base: sel };
-    return null;
+    return hitBand(p.x, [sel.lo, sel.hi], binW, PLOT_X, EDGE_GRAB_PX * p.kx);
   };
   const dragHit = (hit, startPos, pos) => {
-    const d = pos - startPos;
-    const [lo, hi] = hit.base;
-    switch (hit.mode) {
-      case "move": {
-        const nlo = shiftClamp(lo, hi, d, count - 1);
-        return [nlo, nlo + hi - lo];
-      }
-      case "resize-lo":
-        return [Math.max(0, Math.min(hi, lo + d)), hi];
-      default:
-        return [lo, Math.max(lo, Math.min(count - 1, hi + d))];
-    }
+    const [lo, hi] = dragBand(hit, startPos, pos, count);
+    return rangeFilter(lo, hi);
   };
-  attachBrush(svg, {
+  const detachBrush = attachBrush(svg, {
     posFromEvent,
-    // Normalizing min/max here handles drags in either direction.
-    select: (a, b) => [Math.min(a, b), Math.max(a, b)],
+    // Normalizing min/max here handles drags in either direction. The drag
+    // path emits rangeFilter values end-to-end, so the band preview and the
+    // committed filter are the same shape (the band redraws correctly even
+    // when the final value equals the committed one and the write is a
+    // no-op).
+    select: (a, b) => {
+      const [lo, hi] = selectRange(a, b);
+      return rangeFilter(lo, hi);
+    },
     preview: renderBand,
     onBrush,
     // Click conventions: a click INSIDE the active selection clears it in
@@ -480,8 +377,8 @@ export function createRangeHistogram(opts) {
     // drags above the slop threshold still brush. Double-click clears too.
     onClick: (b) => {
       const sel = selected();
-      if (sel !== null && b >= sel[0] && b <= sel[1]) onClear();
-      else onPick([b, b]);
+      if (sel !== null && b >= sel.lo && b <= sel.hi) onClear();
+      else onPick(rangeFilter(b, b));
     },
     onClear,
     hitTest,
@@ -495,7 +392,7 @@ export function createRangeHistogram(opts) {
   svg.addEventListener("pointermove", onMove);
   svg.addEventListener("pointerleave", onLeave);
 
-  return chartResult(body, effects);
+  return chartResult(body, effects, [detachBrush]);
 }
 
 /** Total of a numeric array. */
@@ -560,9 +457,11 @@ const plotHeight = (vbH) => vbH - PLOT_Y - 15;
  *                       excluded) — drives the accent bars only
  * @param opts.selfFiltered Signal<Int32Array> counts over the fully filtered
  *                       set (own dimension included) — header + readout
- * @param opts.selected  Signal<readonly number[] | null>
+ * @param opts.selected  Signal<FilterValue | null> — a membersFilter of
+ *                       selected category ids, or null
  * @param opts.onToggle  (id) => void — click toggles membership
- * @param opts.onBrush   (ids) => void — live drag-brush commit (contiguous span)
+ * @param opts.onBrush   (value) => void — live drag-brush commit: a
+ *                       membersFilter over the contiguous brushed span
  * @param opts.onClear   () => void — double-click clears the dimension
  */
 export function createCategoryChart(opts) {
@@ -639,12 +538,12 @@ export function createCategoryChart(opts) {
   });
   svg.appendChild(band);
   const renderBand = (sel) => {
-    if (sel === null || sel.length === 0) {
+    if (sel === null || sel.values.length === 0) {
       band.setAttribute("visibility", "hidden");
       return;
     }
-    const lo = Math.min(...sel);
-    const hi = Math.max(...sel);
+    const lo = Math.min(...sel.values);
+    const hi = Math.max(...sel.values);
     band.setAttribute("y", String(PLOT_Y + lo * rowH));
     band.setAttribute("height", String((hi - lo + 1) * rowH));
     band.setAttribute("visibility", "visible");
@@ -703,53 +602,31 @@ export function createCategoryChart(opts) {
     return b < 0 ? 0 : b >= count ? count - 1 : b;
   };
   // ----- manipulating an existing selection: move / resize ------------------
-  // The band spans the selection's min..max; a press on the band moves it,
-  // a press within EDGE_GRAB_PX of an edge resizes that edge. The result is
-  // the contiguous id list of the moved/resized span.
-  const spanOf = (sel) => [Math.min(...sel), Math.max(...sel)];
-  const idsInRange = (lo, hi) => {
-    const out = [];
-    for (let i = lo; i <= hi; i++) out.push(i);
-    return out;
-  };
+  // The band spans the selection's min..max; @orditojs/charts' band math
+  // does the grab test and the move/resize transforms (a press on the band
+  // moves it, a press within EDGE_GRAB_PX of an edge resizes that edge). The
+  // result is the contiguous id list of the moved/resized span, as a
+  // membersFilter.
+  const spanOf = (sel) => [Math.min(...sel.values), Math.max(...sel.values)];
   const hitTest = (e) => {
     const sel = selected();
-    if (sel === null || sel.length === 0) return null;
+    if (sel === null || sel.values.length === 0) return null;
     const p = pointerInVB(svg, e, vbNow());
     if (p === null) return null;
-    const tol = EDGE_GRAB_PX * p.ky;
-    const [lo, hi] = spanOf(sel);
-    const top = PLOT_Y + lo * rowH;
-    const bottom = PLOT_Y + (hi + 1) * rowH;
-    if (Math.abs(p.y - top) <= tol) return { mode: "resize-lo", base: [lo, hi] };
-    if (Math.abs(p.y - bottom) <= tol) return { mode: "resize-hi", base: [lo, hi] };
-    if (p.y >= top && p.y <= bottom) return { mode: "move", base: [lo, hi] };
-    return null;
+    return hitBand(p.y, spanOf(sel), rowH, PLOT_Y, EDGE_GRAB_PX * p.ky);
   };
   const dragHit = (hit, startPos, pos) => {
-    const d = pos - startPos;
-    let [lo, hi] = hit.base;
-    switch (hit.mode) {
-      case "move": {
-        const nlo = shiftClamp(lo, hi, d, count - 1);
-        lo = nlo;
-        hi = nlo + (hit.base[1] - hit.base[0]);
-        break;
-      }
-      case "resize-lo":
-        lo = Math.max(0, Math.min(hi, lo + d));
-        break;
-      default:
-        hi = Math.max(lo, Math.min(count - 1, hi + d));
-        break;
-    }
-    return idsInRange(lo, hi);
+    const [lo, hi] = dragBand(hit, startPos, pos, count);
+    return membersFilter(spanIds(lo, hi));
   };
-  attachBrush(svg, {
+  const detachBrush = attachBrush(svg, {
     posFromEvent,
     // Brushed span = the contiguous ids from the start to the current bar,
     // normalized for either drag direction. It REPLACES the dimension.
-    select: (a, b) => idsInRange(Math.min(a, b), Math.max(a, b)),
+    select: (a, b) => {
+      const [lo, hi] = selectRange(a, b);
+      return membersFilter(spanIds(lo, hi));
+    },
     preview: renderBand,
     onBrush,
     onClick: (b) => onToggle(b),
@@ -777,11 +654,11 @@ export function createCategoryChart(opts) {
     effect(() => {
       const sel = selected();
       for (let b = 0; b < count; b++) {
-        const on = sel !== null && sel.includes(b);
+        const on = sel !== null && sel.values.includes(b);
         filterBars[b].classList.toggle("bar-selected", on);
       }
       renderBand(sel);
-      rangeEl.textContent = sel === null || sel.length === 0
+      rangeEl.textContent = sel === null || sel.values.length === 0
         ? ""
         : describeFilter("borough", sel, null);
     });
@@ -796,7 +673,7 @@ export function createCategoryChart(opts) {
     });
   };
 
-  return chartResult(body, effects);
+  return chartResult(body, effects, [detachBrush]);
 }
 
 /**
@@ -808,9 +685,11 @@ export function createCategoryChart(opts) {
  *                       excluded) — drives the cell fills only
  * @param opts.selfFiltered Signal<Int32Array> counts over the fully filtered
  *                       set (own dimension included) — header + readout
- * @param opts.selected  Signal<readonly number[] | null> selected cells
+ * @param opts.selected  Signal<FilterValue | null> — a membersFilter of
+ *                       selected cells, or null
  * @param opts.onToggle  (cellIndex) => void — click toggles membership
- * @param opts.onBrush   (cells) => void — live drag-brush commit (bounding box)
+ * @param opts.onBrush   (value) => void — live drag-brush commit: a
+ *                       membersFilter over the bounding box of cells
  * @param opts.onClear   () => void — double-click clears the dimension
  */
 export function createHeatmap(opts) {
@@ -882,11 +761,11 @@ export function createHeatmap(opts) {
   let selNow = null;
   const renderBand = (sel) => {
     selNow = sel;
-    if (sel === null || sel.length === 0) {
+    if (sel === null || sel.values.length === 0) {
       band.setAttribute("visibility", "hidden");
       return;
     }
-    const { wd0, wd1, h0, h1 } = spanBox(sel[0], sel[sel.length - 1]);
+    const { wd0, wd1, h0, h1 } = spanBox(sel.values[0], sel.values[sel.values.length - 1]);
     band.setAttribute("x", String(X0 + h0 * CELL_W));
     band.setAttribute("y", String(Y0 + wd0 * cellH));
     band.setAttribute("width", String((h1 - h0 + 1) * CELL_W));
@@ -963,9 +842,12 @@ export function createHeatmap(opts) {
   // box; a press within EDGE_GRAB_PX of an edge resizes that edge — the
   // left/right edges resize the hour range, the top/bottom edges the weekday
   // range (a corner press takes the hour edge first). All clamped to the grid.
-  const boxOf = (sel) => {
+  // This grab test and its transforms stay local (integer cell-grid space,
+  // per-axis edge tolerances — the package's continuous hitBox/dragBox does
+  // not model that space); the gesture itself is @orditojs/charts' attachBrush.
+  const boxOf = (values) => {
     let wd0 = WEEK - 1, wd1 = 0, h0 = HOURS - 1, h1 = 0;
-    for (const c of sel) {
+    for (const c of values) {
       const wd = Math.floor(c / HOURS);
       const h = c % HOURS;
       if (wd < wd0) wd0 = wd;
@@ -977,10 +859,10 @@ export function createHeatmap(opts) {
   };
   const hitTest = (e) => {
     const sel = selected();
-    if (sel === null || sel.length === 0) return null;
+    if (sel === null || sel.values.length === 0) return null;
     const p = pointerInVB(svg, e, vbNow());
     if (p === null) return null;
-    const base = boxOf(sel);
+    const base = boxOf(sel.values);
     const bx = X0 + base.h0 * CELL_W;
     const bw = (base.h1 - base.h0 + 1) * CELL_W;
     const by = Y0 + base.wd0 * cellH;
@@ -1003,8 +885,8 @@ export function createHeatmap(opts) {
     const box = { wd0, wd1, h0, h1 };
     switch (hit.mode) {
       case "move": {
-        const wlo = shiftClamp(wd0, wd1, dwd, WEEK - 1);
-        const hlo = shiftClamp(h0, h1, dh, HOURS - 1);
+        const [wlo] = clampSpan(wd0, wd1, dwd, WEEK - 1);
+        const [hlo] = clampSpan(h0, h1, dh, HOURS - 1);
         box.wd0 = wlo;
         box.wd1 = wlo + (wd1 - wd0);
         box.h0 = hlo;
@@ -1024,11 +906,11 @@ export function createHeatmap(opts) {
         box.wd1 = Math.max(box.wd0, Math.min(WEEK - 1, wd1 + dwd));
         break;
     }
-    return cellsOfBox(box);
+    return membersFilter(cellsOfBox(box));
   };
-  attachBrush(svg, {
+  const detachBrush = attachBrush(svg, {
     posFromEvent,
-    select: selectBox,
+    select: (a, b) => membersFilter(selectBox(a, b)),
     preview: renderBand,
     onBrush,
     onClick: (c) => onToggle(c),
@@ -1058,10 +940,10 @@ export function createHeatmap(opts) {
     effect(() => {
       const sel = selected();
       for (let c = 0; c < CELL_COUNT; c++) {
-        cells[c].classList.toggle("bar-selected", sel !== null && sel.includes(c));
+        cells[c].classList.toggle("bar-selected", sel !== null && sel.values.includes(c));
       }
       renderBand(sel);
-      rangeEl.textContent = sel === null || sel.length === 0
+      rangeEl.textContent = sel === null || sel.values.length === 0
         ? ""
         : describeFilter("cell", sel, null);
     });
@@ -1079,5 +961,5 @@ export function createHeatmap(opts) {
     });
   };
 
-  return chartResult(body, effects);
+  return chartResult(body, effects, [detachBrush]);
 }

@@ -1,40 +1,32 @@
 /**
- * ordito dashboard — the crossfilter core.
+ * ordito dashboard — the dataset layer: binning, density grids, aggregate
+ * stats, chip labels — and the trip crossfilter, built on @orditojs/charts.
  *
- * Pure data logic, zero dependencies, importable from Node (tests) and from
- * the browser app (src/app.js). Nothing here touches the DOM or ordito
- * internals: columns are plain array-likes (typed arrays after decodeTable),
- * filters are immutable plain values held in signals by the app layer.
+ * Pure data logic, importable from Node (tests) and from the browser app
+ * (src/app.js). Nothing here touches the DOM or ordito internals: columns
+ * are plain array-likes (typed arrays after decodeTable).
  *
- * ## Filter model
+ * ## Crossfilter
  *
- * `Filters` is an immutable record with one slot per chart dimension:
+ * The filter state and matching live in @orditojs/charts' `createCrossfilter`
+ * (range / membership / box filters, AND-composition, exclude-self reads).
+ * {@link createTripCrossfilter} wires the demo's seven dimensions onto it:
  *
- * - `fare`:    null or [loBin, hiBin] inclusive histogram range
- * - `hour`:    null or [loBin, hiBin] inclusive histogram range (bins 0..23)
- * - `borough`: null or an array of selected borough ids
- * - `cell`:    null or an array of selected weekday×hour cells (wd * 24 + h)
- * - `geo`:     null or [minLat, maxLat, minLon, maxLon] pickup bounding box
- *              (brushed rectangle on the map)
- * - `pax`:     null or [loBin, hiBin] inclusive range over rider counts
- *              (bin b = b+1 passengers)
- * - `distance`: null or [loBin, hiBin] inclusive histogram range over trip
- *              distance (km)
+ * - `fare`:    range filter over histogram bin indices
+ * - `hour`:    range filter over bins 0..23
+ * - `borough`: membership of selected borough ids
+ * - `cell`:    membership of selected weekday×hour cells (wd * 24 + h)
+ * - `geo`:     box filter [minLat, maxLat, minLon, maxLon] (map brush)
+ * - `pax`:     range filter over rider-count bins (bin b = b+1 passengers)
+ * - `distance`: range filter over trip-distance (km) histogram bins
  *
- * A row passes a dimension when that dimension's filter is null or the row's
- * value for the dimension is selected. Filters combine with AND
- * (crossfilter intersection semantics); `filteredIndices` is a single pass
- * over the table producing the surviving row indices.
- *
- * ## Crossfilter semantics
- *
- * Each chart filters on its OWN dimension, and every OTHER chart reflects the
- * fully filtered set. To draw a chart's own bars honestly (classic
- * crossfilter: a dimension is never filtered by its own filter), compute
- * `filteredIndices(cols, filters, excludeDim)` per chart — one single pass
- * each. The app holds one computed per chart, so a filter change is exactly
- * N single passes over the table (N = number of dimensions).
+ * Each chart filters on its OWN dimension and every OTHER chart reflects the
+ * fully filtered set: read `cf.filteredIndices(excludeDim)` per chart — one
+ * single pass each (classic crossfilter: a dimension is never filtered by
+ * its own filter).
  */
+
+import { createCrossfilter } from "@orditojs/charts";
 
 /** Borough labels, indexed by borough id. Ids 4/5 are airports. */
 export const BOROUGHS = ["Manhattan", "Brooklyn", "Queens", "Bronx", "JFK", "LGA"];
@@ -50,18 +42,7 @@ export const WEEK = 7;
 /** Cells in the weekday×hour heatmap grid. */
 export const CELL_COUNT = WEEK * HOURS;
 
-/** The empty (no-op) filter state, frozen for identity stability. */
-export const EMPTY_FILTERS = Object.freeze({
-  fare: null,
-  hour: null,
-  borough: null,
-  cell: null,
-  geo: null,
-  pax: null,
-  distance: null,
-});
-
-/** Chart dimensions that carry a filter slot. */
+/** Chart dimensions that carry a filter slot (chip order, clear-all). */
 export const DIMENSIONS = ["fare", "hour", "borough", "cell", "geo", "pax", "distance"];
 
 /**
@@ -147,79 +128,6 @@ export function binOf(dim, i, cols, range) {
     default:
       throw new Error(`filters: unknown dimension "${dim}"`);
   }
-}
-
-/**
- * Single pass over the table: the indices of rows passing every filter slot
- * (except `exclude`, used to draw a chart's own unfiltered-by-itself bars).
- * `range` is the fare histogram range from {@link makeRange}; `distRange` is
- * the distance histogram's range (required only when a distance filter is
- * active). Returns a Uint32Array of surviving row indices, in source order.
- *
- * Hot path: the dimension checks are inlined and set-dimensions become O(1)
- * membership lookups (Uint8Array flags), keeping a full pass over 200k rows
- * in the single-digit milliseconds.
- */
-export function filteredIndices(cols, filters, range, exclude = null, distRange = null) {
-  const n = cols.fare.length;
-  const out = new Uint32Array(n);
-  const { hour, weekday, borough, fare } = cols;
-  // The geo box needs pickup coordinates; datasets without them simply skip.
-  const hasGeo = cols.lat !== undefined && cols.lon !== undefined;
-
-  const fareF = filters.fare;
-  const applyFare = fareF !== null && exclude !== "fare";
-  const hourF = filters.hour;
-  const applyHour = hourF !== null && exclude !== "hour";
-  const hourLo = applyHour ? hourF[0] : 0;
-  const hourHi = applyHour ? hourF[1] : 23;
-  const borF = filters.borough;
-  const applyBor = borF !== null && exclude !== "borough";
-  const borSet = applyBor ? new Uint8Array(BOROUGHS.length) : null;
-  if (applyBor) for (const b of borF) borSet[b] = 1;
-  const cellF = filters.cell;
-  const applyCell = cellF !== null && exclude !== "cell";
-  const cellSet = applyCell ? new Uint8Array(CELL_COUNT) : null;
-  if (applyCell) for (const c of cellF) cellSet[c] = 1;
-  const geoF = filters.geo;
-  const applyGeo = hasGeo && geoF !== null && exclude !== "geo";
-  const paxF = filters.pax;
-  const applyPax = paxF !== null && exclude !== "pax";
-  const paxLo = applyPax ? paxF[0] : 0;
-  const paxHi = applyPax ? paxF[1] : PAX_BINS;
-  const distF = filters.distance;
-  const applyDist = distF !== null && exclude !== "distance";
-  const distLo = applyDist ? distF[0] : 0;
-  const distHi = applyDist ? distF[1] : 0;
-
-  let w = 0;
-  for (let i = 0; i < n; i++) {
-    if (applyFare) {
-      const b = rangeBin(fare[i], range);
-      if (b < fareF[0] || b > fareF[1]) continue;
-    }
-    if (applyHour) {
-      const h = hour[i];
-      if (h < hourLo || h > hourHi) continue;
-    }
-    if (applyBor && !borSet[borough[i]]) continue;
-    if (applyCell && !cellSet[weekday[i] * HOURS + hour[i]]) continue;
-    if (applyGeo) {
-      const la = cols.lat[i];
-      const lo = cols.lon[i];
-      if (la < geoF[0] || la > geoF[1] || lo < geoF[2] || lo > geoF[3]) continue;
-    }
-    if (applyPax) {
-      const p = cols.passengers[i] - 1;
-      if (p < paxLo || p > paxHi) continue;
-    }
-    if (applyDist) {
-      const b = rangeBin(cols.distance[i], distRange);
-      if (b < distLo || b > distHi) continue;
-    }
-    out[w++] = i;
-  }
-  return w === n ? out : out.subarray(0, w);
 }
 
 /**
@@ -316,46 +224,154 @@ function summarize(items) {
 
 /**
  * Human-readable label for a filter value, for the active-filters bar.
- * `range` is the fare bin range needed for the fare dimension.
+ * `value` is a @orditojs/charts FilterValue (range / members / box); `range`
+ * is the dimension's bin range where the label needs it (fare, distance).
  */
 export function describeFilter(dim, value, range) {
   if (value == null) return null;
   switch (dim) {
     case "fare":
-      return `$${(range.lo + value[0] * range.width).toFixed(0)}–$${(
+      return `$${(range.lo + value.lo * range.width).toFixed(0)}–$${(
         range.lo +
-        (value[1] + 1) * range.width
+        (value.hi + 1) * range.width
       ).toFixed(0)}`;
     case "hour": {
       const fmt = (h) => `${String(h % 24).padStart(2, "0")}:00`;
-      const end = value[1] + 1;
-      return `${fmt(value[0])}–${end === 24 ? "24:00" : fmt(end)}`;
+      const end = value.hi + 1;
+      return `${fmt(value.lo)}–${end === 24 ? "24:00" : fmt(end)}`;
     }
     case "borough":
-      return summarize(value.map((b) => BOROUGHS[b]));
+      return summarize(value.values.map((b) => BOROUGHS[b]));
     case "pax":
-      return value[0] === value[1]
-        ? `${value[0] + 1} rider${value[0] + 1 === 1 ? "" : "s"}`
-        : `${value[0] + 1}–${value[1] + 1} riders`;
+      return value.lo === value.hi
+        ? `${value.lo + 1} rider${value.lo + 1 === 1 ? "" : "s"}`
+        : `${value.lo + 1}–${value.hi + 1} riders`;
     case "distance": {
       // Precision follows the bin width so the label stays chip/caption
       // compact: whole km when bins are ≥1 km wide, else one decimal.
       const fmt = (v) => (range.width >= 1 ? v.toFixed(0) : v.toFixed(1));
-      const lo = range.lo + value[0] * range.width;
-      const hi = range.lo + (value[1] + 1) * range.width;
+      const lo = range.lo + value.lo * range.width;
+      const hi = range.lo + (value.hi + 1) * range.width;
       return `${fmt(lo)}–${fmt(hi)} km`;
     }
     case "cell": {
       const fmt = (c) => `${WEEKDAYS[Math.floor(c / HOURS)]} ${String(c % HOURS).padStart(2, "0")}:00`;
-      return summarize(value.map(fmt));
+      return summarize(value.values.map(fmt));
     }
     case "geo": {
       // [minLat, maxLat, minLon, maxLon] — precision follows the span so a
       // tight brush still shows its extent.
+      const [minLat, maxLat, minLon, maxLon] = value.box;
       const dec = (span) => (span < 0.05 ? 3 : 2);
-      return `${value[0].toFixed(dec(value[1] - value[0]))}–${value[1].toFixed(dec(value[1] - value[0]))} lat, ${value[2].toFixed(dec(value[3] - value[2]))}–${value[3].toFixed(dec(value[3] - value[2]))} lon`;
+      return `${minLat.toFixed(dec(maxLat - minLat))}–${maxLat.toFixed(dec(maxLat - minLat))} lat, ${minLon.toFixed(dec(maxLon - minLon))}–${maxLon.toFixed(dec(maxLon - minLon))} lon`;
     }
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// The trip crossfilter: the demo's columnar dataset on @orditojs/charts.
+// ---------------------------------------------------------------------------
+
+/**
+ * A `ChartData.rows` shim over the decoded typed-array columns. The package
+ * crossfilter is row-oriented, but materializing 200k×12 row arrays would
+ * copy the whole decode buffer. The crossfilter only maps over `rows` once
+ * (to precompute each dimension's keys), so this shim feeds it one empty row
+ * per index: every dimension key below reads the typed-array columns
+ * directly by row index (the same "key reads siblings by row index" pattern
+ * the package's own geo example uses). `filteredRows()` is never called.
+ */
+function columnarRows(n) {
+  const EMPTY_ROW = Object.freeze({});
+  return {
+    length: n,
+    map(fn) {
+      const out = new Array(n);
+      for (let i = 0; i < n; i++) out[i] = fn(EMPTY_ROW, i, this);
+      return out;
+    },
+  };
+}
+
+/**
+ * Build the demo's crossfilter over `cols` (typed-array columns from
+ * decodeTable) with fixed histogram geometry `fareRange` / `distRange`.
+ *
+ * Every dimension keys a row as its row index and matches against the
+ * typed-array columns directly — binning included — so the hot path stays
+ * one pass of cheap numeric reads per filter (no per-row array material-
+ * ization, no closure-per-cell indirection beyond the package's own).
+ * Filter values are the package's own: rangeFilter / membersFilter /
+ * boxFilter (see @orditojs/charts).
+ */
+export function createTripCrossfilter(cols, { fareRange, distRange }) {
+  const n = cols.fare.length;
+  // The geo box needs pickup coordinates; datasets without them simply skip.
+  const hasGeo = cols.lat !== undefined && cols.lon !== undefined;
+  const data = {
+    columns: [
+      { id: "fare", label: "Fare" },
+      { id: "hour", label: "Pickup hour" },
+      { id: "borough", label: "Borough" },
+      { id: "cell", label: "Weekday × hour" },
+      { id: "geo", label: "Pickup location" },
+      { id: "pax", label: "Passengers" },
+      { id: "distance", label: "Trip distance" },
+    ],
+    rows: columnarRows(n),
+  };
+  const rowKey = (_value, i) => i;
+  const inRangeBin = (v, range, f) => {
+    const b = rangeBin(v, range);
+    return b >= f.lo && b <= f.hi;
+  };
+  return createCrossfilter(data, [
+    {
+      id: "fare",
+      key: rowKey,
+      matches: (i, f) => inRangeBin(cols.fare[i], fareRange, f),
+    },
+    {
+      id: "hour",
+      key: rowKey,
+      matches: (i, f) => cols.hour[i] >= f.lo && cols.hour[i] <= f.hi,
+    },
+    {
+      id: "borough",
+      key: rowKey,
+      matches: (i, f) => f.values.includes(cols.borough[i]),
+    },
+    {
+      id: "cell",
+      key: rowKey,
+      matches: (i, f) => f.values.includes(cols.weekday[i] * HOURS + cols.hour[i]),
+    },
+    {
+      id: "geo",
+      key: rowKey,
+      matches: (i, f) => {
+        if (!hasGeo) return true; // no coordinates: the dimension never applies
+        const [minLat, maxLat, minLon, maxLon] = f.box;
+        return (
+          cols.lat[i] >= minLat && cols.lat[i] <= maxLat &&
+          cols.lon[i] >= minLon && cols.lon[i] <= maxLon
+        );
+      },
+    },
+    {
+      id: "pax",
+      key: rowKey,
+      matches: (i, f) => {
+        const b = cols.passengers[i] - 1;
+        return b >= f.lo && b <= f.hi;
+      },
+    },
+    {
+      id: "distance",
+      key: rowKey,
+      matches: (i, f) => inRangeBin(cols.distance[i], distRange, f),
+    },
+  ]);
 }

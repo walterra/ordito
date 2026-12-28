@@ -5,7 +5,8 @@
  *   PORT=8080 node server.mjs
  *
  * Serving strategy — URL prefix → filesystem root allowlist:
- *   /_core/*  →  <repo>/packages/core/dist/*
+ *   /_core/*    →  <repo>/packages/core/dist/*
+ *   /_charts/*  →  <repo>/packages/charts/dist/*
  *   everything else  →  examples/dashboard/
  *
  * Why a prefix mapping instead of serving the repo root: serving the whole
@@ -29,6 +30,7 @@ const PORT = Number(process.env.PORT ?? 4173);
 // absolute path does not start with the mapped root (plus separator).
 const MOUNTS = [
   { prefix: "/_core", root: resolve(REPO, "packages/core/dist") },
+  { prefix: "/_charts", root: resolve(REPO, "packages/charts/dist") },
   { prefix: "", root: HERE },
 ];
 

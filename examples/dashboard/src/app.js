@@ -4,8 +4,9 @@
  * the whole crossfilter is a handful of signals and computeds.
  *
  *   resource()  ── loads + decodes data/trips.bin (ordito IPC, zero-copy)
- *   signal      ── the filter state (one slot per chart dimension), written
- *                 live while drag-brushing a chart (≤1 write per frame)
+ *   crossfilter ── @orditojs/charts createCrossfilter: one filter slot per
+ *                  chart dimension, written live while drag-brushing a chart
+ *                  (≤1 write per frame)
  *   computed    ── filtered row indices (single pass), per-chart counts, stats
  *   effect      ── chart overlays, virtualized table window, filter chips
  *   html/mount  ── the view itself; virtualKeyed renders only visible rows
@@ -29,7 +30,6 @@ import {
 import {
   BOROUGHS,
   WEEKDAYS,
-  EMPTY_FILTERS,
   DIMENSIONS,
   FARE_BINS,
   DISTANCE_BINS,
@@ -37,12 +37,14 @@ import {
   PAX_RANGE,
   GEO_GRID,
   makeRange,
-  filteredIndices,
+  createTripCrossfilter,
   binCounts,
   geoBinCounts,
   stats,
   describeFilter,
 } from "./filters.js";
+
+import { rangeFilter, boxFilter } from "@orditojs/charts";
 
 import {
   createRangeHistogram,
@@ -195,23 +197,26 @@ function buildDashboard(decoded) {
     return { lon0: lon0 - padLon, lat0: lat0 - padLat, lon1: lon1 + padLon, lat1: lat1 + padLat };
   })();
 
-  // ---- the crossfilter core: one signal, five computeds --------------------
-  const filters = signal({ ...EMPTY_FILTERS });
+  // ---- the crossfilter core: @orditojs/charts, wired to the columns --------
+  // One crossfilter (its state is an ordito signal of an immutable record),
+  // one filter slot per chart dimension; filters combine with AND. Every
+  // read `cf.filteredIndices(exclude)` is a single pass over the table —
+  // `exclude` skips the chart's OWN dimension, so its bars never filter
+  // themselves (classic crossfilter semantics). Each computed below is one
+  // O(n) pass, re-run only when a filter actually changed.
+  const cf = createTripCrossfilter(cols, { fareRange, distRange });
 
-  const fareSel = computed(() => filters().fare);
-  const hourSel = computed(() => filters().hour);
-  const boroughSel = computed(() => filters().borough);
-  const cellSel = computed(() => filters().cell);
-  const geoSel = computed(() => filters().geo);
-  const paxSel = computed(() => filters().pax);
-  const distanceSel = computed(() => filters().distance);
+  const fareSel = computed(() => cf.filters().fare ?? null);
+  const hourSel = computed(() => cf.filters().hour ?? null);
+  const boroughSel = computed(() => cf.filters().borough ?? null);
+  const cellSel = computed(() => cf.filters().cell ?? null);
+  const geoSel = computed(() => cf.filters().geo ?? null);
+  const paxSel = computed(() => cf.filters().pax ?? null);
+  const distanceSel = computed(() => cf.filters().distance ?? null);
 
   // The fully filtered index set (single pass), and per-dimension sets that
-  // exclude their own filter so each chart's BARS never filter themselves
-  // (crossfilter semantics). Every computed below is one O(n) pass, re-run
-  // only when a filter actually changed.
-  const filteredAll = computed(() =>
-    filteredIndices(cols, filters(), fareRange, null, distRange));
+  // exclude their own filter so each chart's BARS never filter themselves.
+  const filteredAll = computed(() => cf.filteredIndices());
   // Exclude-self counts: what the bars draw (own dimension unfiltered-by-
   // itself, so the distribution stays extensible).
   const rangeFor = (dim) => (dim === "distance" ? distRange : fareRange);
@@ -220,7 +225,7 @@ function buildDashboard(decoded) {
       binCounts(
         dim,
         cols,
-        filteredIndices(cols, filters(), fareRange, dim, distRange),
+        cf.filteredIndices(dim),
         rangeFor(dim),
       ),
     );
@@ -232,7 +237,7 @@ function buildDashboard(decoded) {
   const distanceCounts = countsFor("distance");
   // The map's density excludes its own geo filter (crossfilter semantics).
   const geoCounts = computed(() =>
-    geoBinCounts(cols, filteredIndices(cols, filters(), fareRange, "geo", distRange), GEO_GRID),
+    geoBinCounts(cols, cf.filteredIndices("geo"), GEO_GRID),
   );
   // Include-self counts: the FULLY filtered set binned by each dimension.
   // These feed the chart header count and the hover readout, so both report
@@ -251,65 +256,63 @@ function buildDashboard(decoded) {
   const totals = computed(() => stats(filteredAll(), cols));
 
   // ---- filter setters (each chart filters on its own dimension) ------------
-  // Every mutation is ONE write to the `filters` signal via commit().
-  // Drag-brushing is already throttled upstream: charts.js writes at most one
-  // value per animation frame, and the kernel scheduler batches effect re-runs
-  // per microtask — so a frame of dragging causes exactly one recomputation.
-  // No batch() is needed here: batch() (scheduler.ts) groups MULTIPLE writes;
-  // a brush frame performs a single signal write.
+  // Every mutation is ONE write to the crossfilter's filter signal via
+  // timed(). Drag-brushing is already throttled upstream: charts.js writes
+  // at most one value per animation frame, and the kernel scheduler batches
+  // effect re-runs per microtask — so a frame of dragging causes exactly
+  // one recomputation. No batch() is needed here: batch() groups MULTIPLE
+  // writes; a brush frame performs a single signal write.
   const recomputeMs = signal(0);
   const perfOn = signal(false);
 
-  function commit(update) {
+  function timed(mutate) {
     const t0 = performance.now();
-    filters.update(update);
+    mutate();
     if (perfOn.peek()) {
       // Measure the write → settle latency: the scheduler's flush is queued
-      // as a microtask during `update`, so this microtask (queued after it)
-      // runs once every dependent effect has re-run.
+      // as a microtask during the mutation, so this microtask (queued after
+      // it) runs once every dependent effect has re-run.
       queueMicrotask(() => recomputeMs.set(performance.now() - t0));
     }
   }
 
-  /** Click semantics: same single-bin range toggles off, otherwise replace. */
-  function setRange(dim, range) {
-    commit((f) => {
-      const cur = f[dim];
-      const same =
-        cur !== null &&
-        range !== null &&
-        cur[0] === range[0] &&
-        cur[1] === range[1];
-      return { ...f, [dim]: same ? null : range };
+  /** Structural equality over the package's filter values (no-op guard). */
+  function sameFilter(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null) return a == null && b == null;
+    if (a.kind !== b.kind) return false;
+    if (a.kind === "range") return a.lo === b.lo && a.hi === b.hi;
+    if (a.kind === "box") {
+      return a.box.length === b.box.length && a.box.every((v, i) => v === b.box[i]);
+    }
+    return a.values.length === b.values.length && a.values.every((v, i) => v === b.values[i]);
+  }
+
+  /** Click semantics: the same single-bin range toggles off, otherwise replace. */
+  function setRange(dim, next) {
+    timed(() => {
+      cf.set(dim, sameFilter(cf.filters()[dim], next) ? null : next);
     });
   }
 
   /**
    * Drag-brush semantics: the brushed value REPLACES the dimension's filter
-   * (no toggle), called live once per animation frame while dragging.
+   * (no toggle), called live once per animation frame while dragging. An
+   * identical value is a no-op: a brush frame that re-selects the same
+   * range never re-writes the signal.
    */
-  const sameFilterValue = (a, b) => {
-    if (a === b) return true;
-    if (a === null || b === null || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-  };
   function setBrush(dim, value) {
-    commit((f) => (sameFilterValue(f[dim], value) ? f : { ...f, [dim]: value }));
+    timed(() => {
+      if (sameFilter(cf.filters()[dim], value)) return;
+      cf.set(dim, value);
+    });
   }
 
   function toggleIn(dim, value) {
-    commit((f) => {
-      const cur = f[dim] ?? [];
-      const next = cur.includes(value)
-        ? cur.filter((v) => v !== value)
-        : [...cur, value];
-      return { ...f, [dim]: next.length > 0 ? next : null };
-    });
+    timed(() => cf.toggle(dim, value));
   }
-  const clearDim = (dim) =>
-    commit((f) => (f[dim] === null ? f : { ...f, [dim]: null }));
-  const clearAll = () => commit(() => ({ ...EMPTY_FILTERS }));
+  const clearDim = (dim) => timed(() => cf.clear(dim));
+  const clearAll = () => timed(() => cf.clear());
 
   // ---- bin labels -----------------------------------------------------------
   const fareLabel = (b) =>
@@ -366,7 +369,7 @@ function buildDashboard(decoded) {
         filtered: geoCounts,
         selected: geoSel,
         boroughSelected: boroughSel,
-        onBrush: (box) => setBrush("geo", box),
+        onBrush: (value) => setBrush("geo", value),
         onToggleBorough: (b) => toggleIn("borough", b),
         onClear: () => clearDim("geo"),
       })}
@@ -412,7 +415,7 @@ function buildDashboard(decoded) {
   // ---- active-filter bar ----------------------------------------------------
   const chips = computed(() =>
     DIMENSIONS.flatMap((dim) => {
-      const text = describeFilter(dim, filters()[dim], rangeFor(dim));
+      const text = describeFilter(dim, cf.filters()[dim], rangeFor(dim));
       if (text === null) return [];
       return [
         html`
@@ -428,7 +431,7 @@ function buildDashboard(decoded) {
     }),
   );
   const hasFilters = computed(() =>
-    DIMENSIONS.some((dim) => filters()[dim] !== null),
+    DIMENSIONS.some((dim) => cf.filters()[dim] != null),
   );
   // "Clear all" is disabled only when nothing is filtered.
   const nothingToClear = computed(() => !hasFilters());
@@ -622,26 +625,26 @@ function buildDashboard(decoded) {
       highlightClass: "drop-target", accept: isTrip, onDrop,
     });
     dropZone(boroughCard, zoneOpts((p) => {
-      const cur = boroughSel() ?? [];
+      const cur = boroughSel()?.values ?? [];
       if (cur.includes(p.boroughId)) return; // already filtered: no-op
       toggleIn("borough", p.boroughId);
     }));
     dropZone(fareCard, zoneOpts((p) => {
       const bin = Math.round((p.fare - fareRange.lo) / fareRange.width);
       const b = Math.max(0, Math.min(FARE_BINS - 1, bin));
-      setBrush("fare", [Math.max(0, b - 1), Math.min(FARE_BINS - 1, b + 1)]);
+      setBrush("fare", rangeFilter(Math.max(0, b - 1), Math.min(FARE_BINS - 1, b + 1)));
     }));
     dropZone(hourCard, zoneOpts((p) => {
-      setBrush("hour", [p.hour, p.hour]);
+      setBrush("hour", rangeFilter(p.hour, p.hour));
     }));
     dropZone(mapCard, zoneOpts((p) => {
       const S = 0.005; // half-span in degrees (≈1 km)
       const la = Math.max(mapExtent.lat0, Math.min(mapExtent.lat1, p.lat));
       const lo = Math.max(mapExtent.lon0, Math.min(mapExtent.lon1, p.lon));
-      setBrush("geo", [
+      setBrush("geo", boxFilter([
         Math.max(mapExtent.lat0, la - S), Math.min(mapExtent.lat1, la + S),
         Math.max(mapExtent.lon0, lo - S), Math.min(mapExtent.lon1, lo + S),
-      ]);
+      ]));
     }));
   });
 
