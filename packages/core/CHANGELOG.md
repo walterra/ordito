@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1
+
+### Patch Changes
+
+- [#75](https://github.com/walterra/ordito/pull/75) [`f1f538b`](https://github.com/walterra/ordito/commit/f1f538b17779b1e879dc540e911220f6fe660939) - fix: export GridRow/GridWindowed (and the rest of the swept public types) from the type barrel (#71) + type-export drift guard
+
+- [#68](https://github.com/walterra/ordito/pull/68) [`0043dfe`](https://github.com/walterra/ordito/commit/0043dfe0c4fbee03b918304bde53018f8d26a201) - fix: export resourceKey from the runtime barrel (#66) + build-time barrel-drift guard
+
+- [#74](https://github.com/walterra/ordito/pull/74) [`726278b`](https://github.com/walterra/ordito/commit/726278b25f0477d9589a775caa036e1ed3e215a3) - fix(resource): clear a settled fetch's bookkeeping before committing its state, so a read woken inside the commit can revalidate instead of sticking the entry stale forever. `stateSignal.set()` runs dependents' eager recomputes synchronously, and a computed that reads a `resource()` re-reads it right inside the commit — previously `inflight`/`controller` were only cleared afterwards (in a `finally`), so the re-read saw the already-settled fetch as still inflight, skipped its background refresh (`swr` window expired), and marked the entry stale with nothing to revalidate it. With `swr: 0` (the default) the window expires on the next millisecond tick, which made `resource()` renders intermittently stick at their non-fresh state — surfacing as the `waitFor` flake in `@orditojs/core/testing` (core's `settle`/`waitFor` and `@orditojs/testing`'s `findBy*` poll a graph that never changed). The commit-order fix is covered by two deterministic regression tests (injectable clock drives the expiry exactly during the commit).
+
+- [#67](https://github.com/walterra/ordito/pull/67) [`3956623`](https://github.com/walterra/ordito/commit/3956623f91b28b7ffdb8e0cf280015967fb8670c) - fix(dom): `virtualKeyed` re-renders items whose source index moved. Entries keyed by a stable identity kept their DOM nodes when the underlying source _mutated_ (e.g. a filtered set renumbering positions), leaving index-derived content (absolute `top` styles) stale — overlapping rows in virtualized lists. Items whose source index is unchanged (the pure-scroll case) keep exact node identity and focus; only stale entries are torn down and re-rendered. Found via real-browser smoke testing of the crossfilter demo.
+
 ## 0.8.0
 
 ### Minor Changes
