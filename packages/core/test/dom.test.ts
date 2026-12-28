@@ -57,6 +57,35 @@ test("text binding updates when the signal changes", () => {
   assert.equal(env.host.textContent, "hello ordito!");
 });
 
+test("table-only roots (tr/td/tbody) parse into their intended nodes", () => {
+  const env = setup();
+  const id = signal(1);
+  const cls = signal("");
+  const row = html`<tr class=${cls}><td class="col-md-1">${id}</td><td><a>x</a></td></tr>`;
+  const host = env.document.createElement("tbody");
+  env.host.appendChild(host);
+  mount(row, host);
+  assert.equal(host.children.length, 1);
+  const tr = host.firstElementChild as HTMLElement;
+  assert.equal(tr.tagName, "TR");
+  assert.equal(tr.children.length, 2);
+  assert.equal(tr.children[0]?.textContent, "1");
+  batch(() => id.set(2));
+  assert.equal(tr.children[0]?.textContent, "2");
+
+  const cells = html`<td>${1}</td><td>${2}</td>`;
+  const host2 = env.document.createElement("tbody");
+  env.host.appendChild(host2);
+  mount(cells, host2);
+  assert.equal(host2.querySelectorAll("td").length, 2);
+
+  const body = html`<tbody><tr><td>y</td></tr></tbody>`;
+  const host3 = env.document.createElement("table");
+  env.host.appendChild(host3);
+  mount(body, host3);
+  assert.equal(host3.firstElementChild?.tagName, "TBODY");
+});
+
 test("attribute binding sets and removes on falsy values", () => {
   const env = setup();
   const cls = signal("");
