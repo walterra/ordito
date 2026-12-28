@@ -125,13 +125,31 @@ html`
 pnpm workspace monorepo, released with changesets (each package published from `release.yml` with OIDC provenance):
 
 ```
-packages/core          @orditojs/core          — the framework (kernel, resource, form, dom, ssr, data, ipc, devtools, testing subpath)
+packages/core          @orditojs/core          — the framework (barrel + deep entry points, see below)
 packages/arrow         @orditojs/arrow         — Arrow IPC stream reader (depends on core)
 packages/icons         @orditojs/icons         — tree-shakable icon components (depends on core)
 packages/markdown      @orditojs/markdown      — first-party markdown renderer (CommonMark + GFM, sanitized)
 packages/ui-components @orditojs/ui-components — component kit: button, modal, dropdown, popover, tabs, field, navbar
 packages/testing       @orditojs/testing       — testing companion: RTL-dom queries over core's deterministic primitives
 ```
+
+### Core entry points
+
+`@orditojs/core` ships a full barrel (`@orditojs/core`) plus deep entry points that mirror the module layout. The barrel and the deep entries serve the **same** built modules — pick by reach, not by behavior:
+
+| Import | Surface |
+| --- | --- |
+| `@orditojs/core` | everything |
+| `@orditojs/core/kernel` | signals, computed, effects, batch/schedule, scopes, async context — the smallest floor |
+| `@orditojs/core/dom` | html templates, mount, keyed, surfaces, virtualization, portals/overlays, lazy, error boundaries |
+| `@orditojs/core/data` | table, query, grid |
+| `@orditojs/core/resource` | keyed resources, cache, mutations |
+| `@orditojs/core/form` | schemas + `createForm` |
+| `@orditojs/core/portal` | just portals/overlays |
+| `@orditojs/core/lazy` | just lazy boundaries |
+| `@orditojs/core/testing` | first-party deterministic test helpers |
+
+Bundlers tree-shake the barrel (`sideEffects: false`), so the barrel import costs nothing extra — but deep entries are the story for consumers **without** a bundler (or with a conservative resolver): plain `import { signal } from "@orditojs/core/kernel"` in Node resolves straight to the kernel module, no build step. Each entry is typed; an entry-resolution guard (`packages/core/test/deep-exports.test.ts`) pins every entry against the built dist.
 
 ## Development
 
