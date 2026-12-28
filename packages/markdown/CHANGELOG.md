@@ -1,5 +1,12 @@
 # @orditojs/markdown
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [[`fdc15e5b32506f494cb6e8f3cd6b22122f13e7ec`](https://github.com/walterra/ordito/commit/fdc15e5b32506f494cb6e8f3cd6b22122f13e7ec)]:
+  - @orditojs/core@0.10.0
+
 ## 0.2.1
 
 ### Patch Changes
