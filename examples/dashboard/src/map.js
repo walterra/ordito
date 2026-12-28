@@ -1,25 +1,33 @@
 /**
  * ordito dashboard — the crossfiltering pickup map. Hand-rolled SVG, zero
- * deps: a REAL-geometry NYC base layer plus pickup density binned on a 40×40
- * lon/lat grid (GEO_GRID in filters.js).
+ * deps: a REAL-geometry NYC base layer (street grid + borough coastline) plus
+ * pickup density binned on a 40×40 lon/lat grid (GEO_GRID in filters.js).
  *
- * The base layer's borough masses are real census cartographic boundaries
- * (Census TIGERweb county geometry — NYC boroughs are counties), fetched and
- * Douglas–Peucker-simplified ONCE at build time by scripts/simplify-base.mjs
- * and committed as data/base-layer.js (~2400 points). Runtime is zero-dep
- * and zero-fetch: this module only imports the committed geometry. Every
- * coastline, river, bay and spit on screen is the real thing: Manhattan's
- * west bank, the Harlem River gap, Jamaica Bay, the Rockaway spit, the
- * Upper Bay shorelines.
+ * The base layer is real geometry, fetched and simplified ONCE at build time
+ * and committed as plain modules — runtime is zero-dep and zero-fetch:
+ * - data/base-layer.js: census county boundaries (scripts/simplify-base.mjs)
+ *   — the coastline: Manhattan's taper, the Rockaway spit, Jamaica Bay.
+ * - data/streets.js: TIGERweb road geometry (scripts/build-streets.mjs) —
+ *   primary + secondary roads over the five boroughs PLUS the Manhattan
+ *   cross-street grid, ~7.9k simplified segments. Rendered as thin, low-
+ *   opacity lines under the density grid: the street grid is what makes the
+ *   island READ as Manhattan at panel size.
  *
- * Presentation follows the dark reference standard: a textured water
- * backdrop (slightly lighter than the panel, faint dot pattern), near-black
- * land with hairline strokes, Central Park as a darker cutout inside
- * Manhattan, muted borough labels, and a faint lat/lon graticule. All
- * base-layer styling is inline/attribute based from this file (no external
- * CSS dependence). Density cells stay accent circles whose opacity scales
- * with sqrt(filtered count / full count), airport markers keep their warm
- * accent — the data layer sits untouched on top of the base layer.
+ * The viewbox is TIGHT to the data: the app passes the trips' lat/lon bbox
+ * (+ small margin) as `extent`, so the map shows exactly the city the
+ * pickups live in — not a fixed frame full of empty water. The SVG element
+ * fills its panel slot; the viewBox aspect-fits inside it (content-scale
+ * math in posFromEvent/hitTest), and the water backdrop extends far beyond
+ * the viewBox so the letterbox reads as continuous water — no dead bands.
+ *
+ * Presentation follows the dark reference standard: textured water backdrop
+ * (slightly lighter than the panel, faint dot pattern), near-black land with
+ * hairline strokes, the street grid as faint light lines, Central Park as a
+ * darker cutout inside Manhattan, muted borough labels, and a faint lat/lon
+ * graticule. All base-layer styling is inline/attribute based from this file
+ * (no external CSS dependence). Density cells stay accent circles whose
+ * opacity scales with sqrt(filtered count / full count); airport markers keep
+ * their warm accent — the data layer sits untouched on top of the base layer.
  *
  * Interactions (pointer events, same gesture discipline as charts.js):
  * - press-drag a rectangle → lon/lat bounding-box filter, committed live at
@@ -39,26 +47,37 @@
 import { effect, effectScope, html, signal } from "@orditojs/core";
 import { GEO_GRID, geoCellOf, describeFilter } from "./filters.js";
 import { BOROUGH_SHAPES } from "../data/base-layer.js";
+import {
+  STREETS_PRIMARY,
+  STREETS_SECONDARY,
+  STREETS_LOCAL,
+} from "../data/streets.js";
 
 // ---------------------------------------------------------------------------
 // Projection: degrees → viewBox units, aspect-corrected with a cos(lat)
-// x-scale so the city isn't squashed. The viewBox height follows from the
-// true kilometre proportions of the box.
+// x-scale so the city isn't squashed. Built per instance from the data
+// extent (the trips' lat/lon bbox): viewBox width is fixed at W, height
+// follows the true kilometre proportions of the extent.
 // ---------------------------------------------------------------------------
 
 const W = 340;
-const MID_LAT = (GEO_GRID.lat0 + GEO_GRID.lat1) / 2;
 const KM_LAT = 110.574;
-const KM_LON = 111.32 * Math.cos((MID_LAT * Math.PI) / 180);
-const H = Math.round(
-  (W * ((GEO_GRID.lat1 - GEO_GRID.lat0) * KM_LAT)) /
-    ((GEO_GRID.lon1 - GEO_GRID.lon0) * KM_LON),
-);
 
-const pxOf = (lon) => ((lon - GEO_GRID.lon0) / (GEO_GRID.lon1 - GEO_GRID.lon0)) * W;
-const pyOf = (lat) => ((GEO_GRID.lat1 - lat) / (GEO_GRID.lat1 - GEO_GRID.lat0)) * H;
-const lonAt = (x) => GEO_GRID.lon0 + (x / W) * (GEO_GRID.lon1 - GEO_GRID.lon0);
-const latAt = (y) => GEO_GRID.lat1 - (y / H) * (GEO_GRID.lat1 - GEO_GRID.lat0);
+/** Build the projection closure for an extent {lon0, lat0, lon1, lat1}. */
+function makeProjection(extent) {
+  const midLat = (extent.lat0 + extent.lat1) / 2;
+  const kmLat = (extent.lat1 - extent.lat0) * KM_LAT;
+  const kmLon = (extent.lon1 - extent.lon0) * 111.32 * Math.cos((midLat * Math.PI) / 180);
+  const H = Math.round((W * kmLat) / kmLon);
+  const { lon0, lon1, lat0, lat1 } = extent;
+  return {
+    H,
+    pxOf: (lon) => ((lon - lon0) / (lon1 - lon0)) * W,
+    pyOf: (lat) => ((lat1 - lat) / (lat1 - lat0)) * H,
+    lonAt: (x) => lon0 + (x / W) * (lon1 - lon0),
+    latAt: (y) => lat1 - (y / H) * (lat1 - lat0),
+  };
+}
 
 const fmt = (n) => n.toLocaleString("en-US");
 
@@ -70,17 +89,29 @@ function svgEl(tag, attrs = {}) {
 }
 
 /** One ring → closed SVG path from [lon, lat] pairs. */
-function ringD(ring) {
+function ringD(ring, p) {
   return (
     ring
-      .map(([lon, lat], i) => `${i === 0 ? "M" : "L"}${pxOf(lon).toFixed(1)},${pyOf(lat).toFixed(1)}`)
+      .map(([lon, lat], i) => `${i === 0 ? "M" : "L"}${p.pxOf(lon).toFixed(1)},${p.pyOf(lat).toFixed(1)}`)
       .join("") + "Z"
   );
 }
 
 /** Multi-ring shape → path (disjoint islands as subpaths). */
-function shapeD(shape) {
-  return shape.rings.map(ringD).join("");
+function shapeD(shape, p) {
+  return shape.rings.map((r) => ringD(r, p)).join("");
+}
+
+/** Flat [lon, lat, lon, lat, …] street polylines → one multi-subpath path. */
+function streetsD(lines, p) {
+  let d = "";
+  for (const l of lines) {
+    d += `M${p.pxOf(l[0]).toFixed(1)},${p.pyOf(l[1]).toFixed(1)}`;
+    for (let i = 2; i < l.length; i += 2) {
+      d += `L${p.pxOf(l[i]).toFixed(1)},${p.pyOf(l[i + 1]).toFixed(1)}`;
+    }
+  }
+  return d;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,9 +131,10 @@ const AIRPORT_MARKERS = [
 
 // Base-layer palette (inline-styled from here, never from external CSS):
 // near-black land on a slightly-lighter-than-panel water backdrop with a
-// faint dot texture, hairline strokes so every real shoreline reads; muted
-// slate labels and a faint graticule follow the dark professional reference;
-// warm accent survives on the markers.
+// faint dot texture, hairline strokes so every real shoreline reads; the
+// street grid is a faint light-line texture over the land; muted slate
+// labels and a faint graticule follow the dark reference; warm accent
+// survives on the markers.
 const LAND_FILL = "#05070d";
 const LAND_HOVER_FILL = "#12192a";
 const LAND_STROKE = "#4e6693";          // coastal hairline: must survive 0.6×
@@ -110,13 +142,22 @@ const LAND_STROKE_W = 1.75;             // viewBox units ≈ 1px rendered
 const LAND_ON_FILL = "#24344f";
 const WATER_FILL = "#17253f";           // clearly lighter than the near-black land
 const WATER_TEXTURE = "#3d5b8c";        // faint dot pattern over the water
-const PARK_FILL = "#0e2016";            // Central Park: dark green cutout inside Manhattan
-const PARK_STROKE = "#1f4030";
+const PARK_FILL = "#123423";            // Central Park: green cutout inside Manhattan
+const PARK_STROKE = "#2e5c42";
 const GRATICULE = "#8fa3c8";
 const LABEL_FILL = "#6f82a3";
 const ACCENT_CELL = "#7fb2d9";
 const MUTED_CELL = "#3c4c66";
 const WARM_MARKER = "#e8a04c";
+
+// Street tiers: thinnest and faintest first (local grid), the arterial
+// classes slightly brighter — an underlay texture, never competing with the
+// density dots on top.
+const STREET_TIERS = [
+  { lines: STREETS_LOCAL, stroke: "#2c3a55", width: 0.5, opacity: 0.85 },
+  { lines: STREETS_SECONDARY, stroke: "#3a4d6e", width: 0.65, opacity: 0.9 },
+  { lines: STREETS_PRIMARY, stroke: "#4d6389", width: 0.85, opacity: 0.95 },
+];
 
 /** Borough labels: small, muted, positioned over their mass (lon/lat/rot°). */
 const BOROUGH_LABELS = [
@@ -126,19 +167,14 @@ const BOROUGH_LABELS = [
   { text: "THE BRONX", lon: -73.866, lat: 40.847, rot: 0 },
 ];
 
-/** Central Park: the cutout quad inside Manhattan (SW→SE→NE→NW corners). */
-const CENTRAL_PARK = [
-  [-73.9819, 40.7681], [-73.9737, 40.7645], [-73.9491, 40.7969], [-73.9583, 40.8006],
-];
-
-// The two narrow rivers. Census county boundaries follow the MID-CHANNEL of
-// the East/Harlem rivers, so both banks' polygons tile the water: without
-// treatment the rivers would render as land with a seam. At this scale
-// (≈0.6 px per 100 m) narrow rivers are cartographically drawn as channels
-// anyway, so each river is re-carved as a water-coloured stroke along its
-// real course, drawn over the land and under the data layer. Waypoints are
-// the rivers' actual centerlines (Upper Bay mouth → the Harlem confluence,
-// then up the Harlem to High Bridge).
+/** The two narrow rivers. Census county boundaries follow the MID-CHANNEL of
+ * the East/Harlem rivers, so both banks' polygons tile the water: without
+ * treatment the rivers would render as land with a seam. At this scale
+ * narrow rivers are cartographically drawn as channels anyway, so each river
+ * is re-carved as a water-coloured stroke along its real course, drawn over
+ * the land and under the data layer. Waypoints are the rivers' actual
+ * centerlines (Upper Bay mouth → the Harlem confluence, then up the Harlem
+ * to High Bridge). */
 const RIVERS = [
   {
     name: "East River",
@@ -160,16 +196,21 @@ const RIVERS = [
   },
 ];
 
+/** Central Park: the cutout quad inside Manhattan (SW→SE→NE→NW corners). */
+const CENTRAL_PARK = [
+  [-73.9819, 40.7681], [-73.9737, 40.7645], [-73.9491, 40.7969], [-73.9583, 40.8006],
+];
+
 /** Ray-casting point-in-ring test on [lon, lat] pairs (viewBox units). */
-function pointInRing(x, y, ring) {
+function pointInRing(x, y, ring, p) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i];
     const [xj, yj] = ring[j];
-    const px = pxOf(xi);
-    const py = pyOf(yi);
-    const qx = pxOf(xj);
-    const qy = pyOf(yj);
+    const px = p.pxOf(xi);
+    const py = p.pyOf(yi);
+    const qx = p.pxOf(xj);
+    const qy = p.pyOf(yj);
     if (py > y !== qy > y && x < ((qx - px) * (y - py)) / (qy - py) + px) {
       inside = !inside;
     }
@@ -178,8 +219,8 @@ function pointInRing(x, y, ring) {
 }
 
 /** Point-in-shape: inside any of its rings. */
-function pointInShape(x, y, shape) {
-  for (const ring of shape.rings) if (pointInRing(x, y, ring)) return true;
+function pointInShape(x, y, shape, p) {
+  for (const ring of shape.rings) if (pointInRing(x, y, ring, p)) return true;
   return false;
 }
 
@@ -285,6 +326,11 @@ function attachBoxBrush(svg, opts) {
  * The pickup map.
  *
  * @param opts.title            card title
+ * @param opts.extent           { lon0, lat0, lon1, lat1 } viewbox frame — the
+ *                               trips' lat/lon bbox (+ margin). Defaults to
+ *                               GEO_GRID. The projection (and so every layer)
+ *                               is built from this, so the map always shows
+ *                               exactly the data's city, tight.
  * @param opts.full             Int32Array[nx*ny] full-dataset density (fixed)
  * @param opts.filtered         Signal<Int32Array> filtered density (this
  *                               map's geo dimension excluded from its own
@@ -297,41 +343,66 @@ function attachBoxBrush(svg, opts) {
  * @param opts.onClear          () => void — double-click clears the geo box
  */
 export function createGeoMap(opts) {
-  const { title, full, filtered, selected, boroughSelected, onBrush, onToggleBorough, onClear } = opts;
+  const {
+    title, extent = GEO_GRID, full, filtered, selected, boroughSelected,
+    onBrush, onToggleBorough, onClear,
+  } = opts;
+  const p = makeProjection(extent);
+  const H = p.H;
+  const { pxOf, pyOf, lonAt, latAt } = p;
   const cellW = W / GEO_GRID.nx;
   const cellH = H / GEO_GRID.ny;
   const cellMax = Math.max(1, ...full);
 
   // ----- build the static svg skeleton --------------------------------------
-  // Sizing is inline from here (never external CSS): the svg is given an
-  // explicit rendered height that keeps it within the dashboard's compact
-  // chart rows (it must not inflate the grid), width follows the aspect, and
-  // it centers in whatever slot it's mounted in — so the element box IS the
-  // viewBox box (pointer coordinates map linearly from the element rect).
+  // The SVG fills its panel slot (CSS sizes it); the viewBox aspect-fits
+  // inside the element, so the element box and the viewBox box differ by the
+  // meet letterbox — pointer coordinates account for that via the content-
+  // scale math in posFromEvent (below). The water backdrop deliberately
+  // extends far beyond the viewBox so the letterbox reads as continuous
+  // water: no dead bands inside the map panel.
   const svg = svgEl("svg", {
     viewBox: `0 0 ${W} ${H}`,
-    width: W,
-    height: H,
     preserveAspectRatio: "xMidYMid meet",
     class: "chart-svg map-svg",
     role: "img",
     "aria-label": title,
+    // The data extent the viewbox was fitted to (provenance for tests/tools).
+    "data-extent": [extent.lon0, extent.lat0, extent.lon1, extent.lat1]
+      .map((v) => Number(v.toFixed(5))).join(","),
+    // The data frame in viewBox units — the un-grown box the projection maps
+    // the extent onto (tests/tools project through this).
+    "data-frame": `0 0 ${W} ${H}`,
   });
-  // Desktop: a taller strip (~270px of svg) so the base layer carries the
-  // geography — the table row below is the grid's only flexible row, so the
-  // extra height comes out of the table, keeping the layout one-viewport.
-  // Stacked mobile cards get an even taller map.
-  const mobileQ = window.matchMedia("(max-width: 900px)");
-  const fitSvg = () => {
-    svg.setAttribute("style", `display:block;margin-inline:auto;width:auto;height:${mobileQ.matches ? 320 : 270}px`);
-  };
-  fitSvg();
-  mobileQ.addEventListener("change", fitSvg);
 
-  // Water: a full-viewBox backdrop rect so every gap between the land
-  // masses reads as water (Hudson, East River, Upper Bay, Jamaica Bay),
-  // plus a faint dot pattern over it — the subtle "water texture" of the
-  // reference. The defs/pattern live under a stable id; one instance only.
+  // Dynamic viewBox: the SVG element fills the panel slot, and the viewBox
+  // is grown on the slack axis (symmetrically about the data frame) to match
+  // the slot's aspect — so the map fills the panel edge-to-edge with no
+  // letterbox bands. The growth is water (the oversized backdrop covers it)
+  // and the data content still clips at the 0,0,W,H frame rect.
+  let vb = { x: 0, y: 0, w: W, h: H };
+  const fitViewBox = () => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const aspect = rect.width / rect.height;
+    let next = vb;
+    if (aspect > W / H) {
+      const w = H * aspect;
+      next = { x: (W - w) / 2, y: 0, w, h: H };
+    } else {
+      const h = W / aspect;
+      next = { x: 0, y: (H - h) / 2, w: W, h };
+    }
+    if (Math.abs(next.x - vb.x) > 0.01 || Math.abs(next.y - vb.y) > 0.01
+      || Math.abs(next.w - vb.w) > 0.01 || Math.abs(next.h - vb.h) > 0.01) {
+      vb = next;
+      svg.setAttribute("viewBox", `${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.w.toFixed(2)} ${vb.h.toFixed(2)}`);
+    }
+  };
+
+  // One clip frame at the viewBox rect: every content layer is clipped to
+  // the data frame, while the water rect below deliberately is not (it
+  // covers the whole element, letterbox included).
   const defs = svgEl("defs");
   const pattern = svgEl("pattern", {
     id: "water-dots", width: 7, height: 7, patternUnits: "userSpaceOnUse",
@@ -340,43 +411,61 @@ export function createGeoMap(opts) {
     cx: 3.5, cy: 3.5, r: 0.5, fill: WATER_TEXTURE, "fill-opacity": 0.35,
   }));
   defs.appendChild(pattern);
+  const clip = svgEl("clipPath", { id: "map-frame", clipPathUnits: "userSpaceOnUse" });
+  clip.appendChild(svgEl("rect", { x: 0, y: 0, width: W, height: H }));
+  defs.appendChild(clip);
+  // Land clip: the street grid must never spill over water — the source
+  // roads cover the whole query box (New Jersey streets included), so the
+  // streets layer is clipped to the union of the borough polygons.
+  const landClip = svgEl("clipPath", { id: "map-land", clipPathUnits: "userSpaceOnUse" });
+  for (const shape of BOROUGH_SHAPES) {
+    landClip.appendChild(svgEl("path", { d: shapeD(shape, p) }));
+  }
+  defs.appendChild(landClip);
   svg.appendChild(defs);
+
+  // Water: oversized backdrop rect so every gap between the land masses AND
+  // the letterbox band reads as water, plus the faint dot pattern over it.
   svg.appendChild(svgEl("rect", {
-    x: 0, y: 0, width: W, height: H,
+    x: -4 * W, y: -4 * H, width: 9 * W, height: 9 * H,
     fill: WATER_FILL, stroke: "none",
   }));
   svg.appendChild(svgEl("rect", {
-    x: 0, y: 0, width: W, height: H,
+    x: -4 * W, y: -4 * H, width: 9 * W, height: 9 * H,
     fill: "url(#water-dots)", stroke: "none", "pointer-events": "none",
   }));
 
-  // Faint graticule: two latitudes and two longitudes crossing the viewbox
-  // at low opacity — map chrome under the land, like the reference.
+  // Everything else is clipped to the data frame.
+  const frame = svgEl("g", { "clip-path": "url(#map-frame)" });
+  svg.appendChild(frame);
+
+  // Faint graticule: lat/lon lines every 0.05° across the extent — map
+  // chrome under the land, like the reference.
   const gGraticule = svgEl("g", {
     stroke: GRATICULE,
-    "stroke-opacity": 0.12,
+    "stroke-opacity": 0.1,
     "stroke-width": 0.8,
     "pointer-events": "none",
   });
-  for (const lat of [40.65, 40.85]) {
+  for (let lat = Math.ceil(extent.lat0 / 0.05) * 0.05; lat < extent.lat1; lat += 0.05) {
     const y = pyOf(lat);
     gGraticule.appendChild(svgEl("line", { x1: 0, y1: y.toFixed(1), x2: W, y2: y.toFixed(1) }));
   }
-  for (const lon of [-73.95, -73.85]) {
+  for (let lon = Math.ceil(extent.lon0 / 0.05) * 0.05; lon < extent.lon1; lon += 0.05) {
     const x = pxOf(lon);
     gGraticule.appendChild(svgEl("line", { x1: x.toFixed(1), y1: 0, x2: x.toFixed(1), y2: H }));
   }
-  svg.appendChild(gGraticule);
+  frame.appendChild(gGraticule);
 
   // Borough outlines (near-black land, hairline stroke, click to toggle).
   // Staten Island (id -1) is shoreline only: no cursor, no hover, no toggle.
   const gShapes = svgEl("g");
-  svg.appendChild(gShapes);
+  frame.appendChild(gShapes);
   const boroughPaths = [];
   for (const shape of BOROUGH_SHAPES) {
     const interactive = shape.id >= 0;
     const path = svgEl("path", {
-      d: shapeD(shape),
+      d: shapeD(shape, p),
       class: "map-borough",
       fill: LAND_FILL,
       stroke: LAND_STROKE,
@@ -399,7 +488,9 @@ export function createGeoMap(opts) {
 
   // The rivers: water-coloured channel strokes re-carved over the land so
   // the East River and Harlem River READ as water at this scale (see the
-  // RIVERS note). Base layer — never intercepts pointers.
+  // RIVERS note). Drawn OVER the street layer: county boundaries tile the
+  // mid-channel, so streets there must be cut by the channel — standard
+  // cartographic treatment. Base layer — never intercepts pointers.
   const gRivers = svgEl("g", {
     fill: "none",
     stroke: WATER_FILL,
@@ -413,12 +504,36 @@ export function createGeoMap(opts) {
       .join("");
     gRivers.appendChild(svgEl("path", { d, "stroke-width": river.width }));
   }
-  svg.appendChild(gRivers);
 
-  // Central Park: a darker cutout inside Manhattan (the single most
-  // recognizable feature). Pure base layer — never intercepts pointers.
-  svg.appendChild(svgEl("path", {
-    d: ringD(CENTRAL_PARK),
+  // The street grid: committed TIGERweb geometry as thin, low-opacity lines
+  // over the land — the Manhattan grid texture that makes the island read as
+  // Manhattan at panel size (see data/streets.js provenance). Base layer —
+  // never intercepts pointers.
+  const gStreets = svgEl("g", {
+    fill: "none",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "pointer-events": "none",
+    "clip-path": "url(#map-land)",
+    class: "map-streets",
+  });
+  for (const tier of STREET_TIERS) {
+    gStreets.appendChild(svgEl("path", {
+      d: streetsD(tier.lines, p),
+      stroke: tier.stroke,
+      "stroke-width": tier.width,
+      "stroke-opacity": tier.opacity,
+    }));
+  }
+  frame.appendChild(gStreets);
+  // Rivers on top of the streets: the channel re-carving cuts through any
+  // street drawn over mid-channel water.
+  frame.appendChild(gRivers);
+
+  // Central Park: a darker cutout inside Manhattan (drawn OVER the streets —
+  // a park is a void in the grid). Pure base layer — never intercepts pointers.
+  frame.appendChild(svgEl("path", {
+    d: ringD(CENTRAL_PARK, p),
     class: "map-park",
     fill: PARK_FILL,
     stroke: PARK_STROKE,
@@ -426,8 +541,8 @@ export function createGeoMap(opts) {
     "pointer-events": "none",
   }));
 
-  // Borough labels: small, muted, letter-spaced — base layer, above land
-  // and park, below the data layer; never intercepts pointers.
+  // Borough labels: small, muted, letter-spaced — base layer, above land and
+  // park, below the data layer; never intercepts pointers.
   const gLabels = svgEl("g", {
     fill: LABEL_FILL,
     "font-family": "ui-monospace,SFMono-Regular,Menlo,monospace",
@@ -445,16 +560,18 @@ export function createGeoMap(opts) {
     t.textContent = l.text;
     gLabels.appendChild(t);
   }
-  svg.appendChild(gLabels);
+  frame.appendChild(gLabels);
 
   // Density cells: one circle per non-empty grid cell (created once; only
   // opacity is reactive). Row 0 is the northern edge. Two layers, the same
   // muted-vs-accent discipline as the bar charts: a static muted underlay of
-  // the FULL density, and the reactive accent overlay on top.
+  // the FULL density, and the reactive accent overlay on top. Cells whose
+  // centre falls outside the data extent are skipped — they can never be
+  // seen.
   const gFullCells = svgEl("g");
-  svg.appendChild(gFullCells);
+  frame.appendChild(gFullCells);
   const gCells = svgEl("g");
-  svg.appendChild(gCells);
+  frame.appendChild(gCells);
   const cells = []; // { el, idx (density-array index), full }
   // Dots stay small enough that the base-layer silhouette leads the read.
   const r = 0.3 * Math.min(cellW, cellH);
@@ -464,6 +581,7 @@ export function createGeoMap(opts) {
       if (full[c] === 0) continue; // empty cells need no node at all
       const lon = GEO_GRID.lon0 + (col + 0.5) * (GEO_GRID.lon1 - GEO_GRID.lon0) / GEO_GRID.nx;
       const lat = GEO_GRID.lat1 - (row + 0.5) * (GEO_GRID.lat1 - GEO_GRID.lat0) / GEO_GRID.ny;
+      if (lon < extent.lon0 || lon > extent.lon1 || lat < extent.lat0 || lat > extent.lat1) continue;
       const cx = pxOf(lon).toFixed(1);
       const cy = pyOf(lat).toFixed(1);
       const under = svgEl("circle", {
@@ -487,7 +605,7 @@ export function createGeoMap(opts) {
 
   // Airport markers (point boroughs) on top of the density, warm accent.
   const gMarkers = svgEl("g");
-  svg.appendChild(gMarkers);
+  frame.appendChild(gMarkers);
   const markerDots = [];
   for (const m of AIRPORT_MARKERS) {
     const dot = svgEl("circle", {
@@ -516,7 +634,7 @@ export function createGeoMap(opts) {
     class: "brush-band", x: 0, y: 0, width: 0, height: 0, visibility: "hidden",
     fill: "rgba(127,178,217,0.12)", stroke: "rgba(160,200,255,0.55)", "stroke-width": 1,
   });
-  svg.appendChild(band);
+  frame.appendChild(band);
   const renderBand = (sel) => {
     if (sel === null) {
       band.setAttribute("visibility", "hidden");
@@ -542,11 +660,11 @@ export function createGeoMap(opts) {
           <span class="chart-total" data-total></span>
         </span>
       </figcaption>
-      <div class="chart-svg-slot" style="position:relative;flex:1 1 auto;min-height:120px;min-width:0;display:flex;align-items:center;justify-content:center"></div>
+      <div class="chart-svg-slot" data-slot></div>
       <p class="chart-readout" data-readout></p>
     </figure>
   `;
-  body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
+  body.fragment.querySelector("[data-slot]").appendChild(svg);
 
   const totalEl = body.fragment.querySelector("[data-total]");
   const readoutEl = body.fragment.querySelector("[data-readout]");
@@ -604,21 +722,22 @@ export function createGeoMap(opts) {
 
   // ----- pointer interaction --------------------------------------------------
   // The svg fills its slot but the viewBox letterboxes inside it (meet).
-  // Client → viewBox conversion therefore has to subtract the letterbox
-  // offset and divide by the uniform content scale, not the element size.
+  // Client → viewBox conversion therefore subtracts the letterbox offset and
+  // divides by the uniform content scale, not the element size.
   const viewMetrics = () => {
     const rect = svg.getBoundingClientRect();
-    const s = Math.min(rect.width / W, rect.height / H);
-    return { rect, s, ox: (rect.width - W * s) / 2, oy: (rect.height - H * s) / 2 };
+    const b = svg.viewBox.baseVal ?? vb;
+    const s = Math.min(rect.width / b.width, rect.height / b.height);
+    return { rect, s, ox: (rect.width - b.width * s) / 2, oy: (rect.height - b.height * s) / 2, b };
   };
   // Positions clamp to the map, so a drag that starts or ends outside just
   // pins to the edge, and the captured pointerup finalizes a release outside.
   const posFromEvent = (e) => {
-    const { rect, s, ox, oy } = viewMetrics();
+    const { rect, s, ox, oy, b } = viewMetrics();
     if (rect.width === 0 || rect.height === 0 || s <= 0) return null;
     return {
-      x: Math.max(0, Math.min(W, (e.clientX - rect.left - ox) / s)),
-      y: Math.max(0, Math.min(H, (e.clientY - rect.top - oy) / s)),
+      x: Math.max(0, Math.min(W, (e.clientX - rect.left - ox) / s + b.x)),
+      y: Math.max(0, Math.min(H, (e.clientY - rect.top - oy) / s + b.y)),
       rect,
     };
   };
@@ -640,20 +759,20 @@ export function createGeoMap(opts) {
     if (sel === null) return null;
     const { rect, s } = viewMetrics();
     if (!rect.width || !rect.height || s <= 0) return null;
-    const p = posFromEvent(e);
-    if (p === null) return null;
+    const p2 = posFromEvent(e);
+    if (p2 === null) return null;
     const tolX = EDGE_GRAB_PX / s;
     const tolY = EDGE_GRAB_PX / s;
     const x0 = pxOf(sel[2]);
     const x1 = pxOf(sel[3]);
     const y0 = pyOf(sel[1]); // top = maxLat
     const y1 = pyOf(sel[0]); // bottom = minLat
-    const inX = p.x >= x0 && p.x <= x1;
-    const inY = p.y >= y0 && p.y <= y1;
-    if (Math.abs(p.x - x0) <= tolX && inY) return { mode: "resize-lon-lo", base: sel };
-    if (Math.abs(p.x - x1) <= tolX && inY) return { mode: "resize-lon-hi", base: sel };
-    if (Math.abs(p.y - y0) <= tolY && inX) return { mode: "resize-lat-hi", base: sel };
-    if (Math.abs(p.y - y1) <= tolY && inX) return { mode: "resize-lat-lo", base: sel };
+    const inX = p2.x >= x0 && p2.x <= x1;
+    const inY = p2.y >= y0 && p2.y <= y1;
+    if (Math.abs(p2.x - x0) <= tolX && inY) return { mode: "resize-lon-lo", base: sel };
+    if (Math.abs(p2.x - x1) <= tolX && inY) return { mode: "resize-lon-hi", base: sel };
+    if (Math.abs(p2.y - y0) <= tolY && inX) return { mode: "resize-lat-hi", base: sel };
+    if (Math.abs(p2.y - y1) <= tolY && inX) return { mode: "resize-lat-lo", base: sel };
     if (inX && inY) return { mode: "move", base: sel };
     return null;
   };
@@ -669,18 +788,18 @@ export function createGeoMap(opts) {
       case "move": {
         const spanLat = maxLat - minLat;
         const spanLon = maxLon - minLon;
-        const nLo = clamp(minLat + dLat, GEO_GRID.lat0, GEO_GRID.lat1 - spanLat);
-        const nW = clamp(minLon + dLon, GEO_GRID.lon0, GEO_GRID.lon1 - spanLon);
+        const nLo = clamp(minLat + dLat, extent.lat0, extent.lat1 - spanLat);
+        const nW = clamp(minLon + dLon, extent.lon0, extent.lon1 - spanLon);
         return [nLo, nLo + spanLat, nW, nW + spanLon];
       }
       case "resize-lon-lo":
-        return [minLat, maxLat, clamp(minLon + dLon, GEO_GRID.lon0, maxLon), maxLon];
+        return [minLat, maxLat, clamp(minLon + dLon, extent.lon0, maxLon), maxLon];
       case "resize-lon-hi":
-        return [minLat, maxLat, minLon, clamp(maxLon + dLon, minLon, GEO_GRID.lon1)];
+        return [minLat, maxLat, minLon, clamp(maxLon + dLon, minLon, extent.lon1)];
       case "resize-lat-hi":
-        return [minLat, clamp(maxLat + dLat, minLat, GEO_GRID.lat1), minLon, maxLon];
+        return [minLat, clamp(maxLat + dLat, minLat, extent.lat1), minLon, maxLon];
       default:
-        return [clamp(minLat + dLat, GEO_GRID.lat0, maxLat), maxLat, minLon, maxLon];
+        return [clamp(minLat + dLat, extent.lat0, maxLat), maxLat, minLon, maxLon];
     }
   };
 
@@ -689,7 +808,7 @@ export function createGeoMap(opts) {
   const clickShape = (pos) => {
     for (const shape of BOROUGH_SHAPES) {
       if (shape.id < 0) continue;
-      if (pointInShape(pos.x, pos.y, shape)) {
+      if (pointInShape(pos.x, pos.y, shape, p)) {
         onToggleBorough(shape.id);
         return;
       }
@@ -716,13 +835,21 @@ export function createGeoMap(opts) {
   });
 
   svg.addEventListener("pointermove", (e) => {
-    const p = posFromEvent(e);
-    if (p === null) return;
-    const lat = latAt(p.y);
-    const lon = lonAt(p.x);
+    const pos = posFromEvent(e);
+    if (pos === null) return;
+    const lat = latAt(pos.y);
+    const lon = lonAt(pos.x);
     hoverSig.set({ lat, lon, cell: geoCellOf(lat, lon) });
   });
   svg.addEventListener("pointerleave", () => hoverSig.set(null));
+
+  // Keep the viewBox matched to the slot aspect as the layout reflows.
+  fitViewBox();
+  let ro = null;
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(() => fitViewBox());
+    ro.observe(svg);
+  }
 
   // Wrap the effects in a scope so the map disposes like the charts do.
   const scope = effectScope();
@@ -730,6 +857,7 @@ export function createGeoMap(opts) {
   return {
     fragment: body.fragment,
     dispose: () => {
+      if (ro !== null) ro.disconnect();
       scope.dispose();
       body.dispose();
     },
