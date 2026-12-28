@@ -101,6 +101,39 @@ function isTemplateResult(value: unknown): value is TemplateResult {
   );
 }
 
+/**
+ * Table-only root elements. The HTML parser drops `<tr>`/`<td>`/`<th>` (and
+ * friends) when they appear outside a table context, so a template literal
+ * whose root is one of these (`html`\`<tr>…`\``) must be parsed inside the
+ * context the parser requires and then unwrapped back to the intended nodes.
+ */
+const TABLE_ROOT_RE = /^\s*<(tr|td|th|tbody|thead|tfoot|caption|colgroup|col)[\s/>]/i;
+
+/** Parse `markup` into the nodes a template root should yield. */
+function parseSkeletonNodes(markup: string): Node[] {
+  const match = markup.match(TABLE_ROOT_RE);
+  if (match === null) {
+    const parsed = new DOMParser().parseFromString(markup, "text/html");
+    return [...parsed.body.childNodes];
+  }
+  const tag = match[1]!.toLowerCase();
+  // tr/td/th need a tbody around them; the other table-only roots parse
+  // directly under <table>.
+  const wrapped =
+    tag === "tr" || tag === "td" || tag === "th"
+      ? `<table><tbody>${markup}</tbody></table>`
+      : `<table>${markup}</table>`;
+  const parsed = new DOMParser().parseFromString(wrapped, "text/html");
+  const table = parsed.body.firstElementChild;
+  if (table === null) return [];
+  if (tag === "tr") return [...(table.querySelector("tbody")?.childNodes ?? [])];
+  if (tag === "td" || tag === "th") {
+    const row = table.querySelector("tbody > tr");
+    return row === null ? [] : [...row.childNodes];
+  }
+  return [...table.childNodes];
+}
+
 /** Clone the cached skeleton for `strings` into a fresh fragment. */
 function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
   let skeleton = skeletons.get(strings);
@@ -110,9 +143,8 @@ function cloneSkeleton(strings: TemplateStringsArray): DocumentFragment {
     for (let i = 1; i < strings.length; i += 1) {
       markup += `${SENTINEL}${i - 1}${SENTINEL}${strings[i]}`;
     }
-    const parsed = new DOMParser().parseFromString(markup, "text/html");
     skeleton = document.createDocumentFragment();
-    for (const child of [...parsed.body.childNodes]) {
+    for (const child of parseSkeletonNodes(markup)) {
       skeleton.appendChild(child);
     }
     skeletons.set(strings, skeleton);
