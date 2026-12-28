@@ -1,0 +1,11 @@
+<div x-data="{ count: 0, items: ['a', 'b', 'c'],
+             move(i, d) { const j = i + d; if (j < 0 || j >= this.items.length) return;
+                          [this.items[i], this.items[j]] = [this.items[j], this.items[i]]; } }">
+  <p>count: <span x-text="count"></span></p>
+  <button @click="count++">+</button><button @click="count--">-</button>
+  <button @click="items.push('item ' + items.length)">add</button>
+  <template x-for="(label, i) in items" :key="i">
+    <li><span x-text="label"></span>
+      <button @click="move(i, -1)">▲</button><button @click="move(i, 1)">▼</button></li>
+  </template>
+</div>
