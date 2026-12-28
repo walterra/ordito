@@ -30,6 +30,7 @@ export {
   type ResourceState,
   type ResourceStatus,
   type ResourceOptions,
+  type ResourceKeyPrefix,
 } from "./resource/resource.ts";
 export {
   updateResource,
@@ -38,7 +39,12 @@ export {
   peekResource,
   invalidateResources,
 } from "./resource/resource.ts";
-export { mutation, type Mutation, type MutationOptions } from "./resource/mutation.ts";
+export {
+  mutation,
+  type Mutation,
+  type MutationOptions,
+  type OptimisticContext,
+} from "./resource/mutation.ts";
 export { clearResourceCache } from "./resource/cache.ts";
 
 // form
@@ -65,6 +71,14 @@ export {
   type CreateFormOptions,
   type FieldAsyncValidator,
   type SubmitResult,
+  type FieldApiFor,
+  type ArrayFieldApi,
+  type ObjectFieldApi,
+  type ArrayItemApi,
+  type ObjectItemApi,
+  type ScalarItemApi,
+  type BoundaryParse,
+  type BoundaryParseResult,
 } from "./form/form.ts";
 
 // dom
@@ -146,6 +160,10 @@ export {
   type OverlayResult,
   type OverlayPlacement,
   type OverlayMeasurement,
+  type Rect,
+  type OverlaySide,
+  type OverlayAlign,
+  type OverlayPosition,
 } from "./dom/portal.ts";
 
 // lazy boundaries
@@ -155,6 +173,9 @@ export {
   type LazyState,
   type LazyComponent,
   type LazyOptions,
+  type LazyBoundary,
+  type LazyLoader,
+  type LazyModule,
 } from "./dom/lazy.ts";
 
 // error boundaries
@@ -173,7 +194,10 @@ export {
   type Grid,
   type GridColumnDef,
   type GridOptions,
+  type GridRow,
+  type GridWindowed,
   type SortState,
+  type SortDirection,
   type GridFilter,
 } from "./data/grid.ts";
 
