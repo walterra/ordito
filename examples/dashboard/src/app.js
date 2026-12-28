@@ -370,7 +370,7 @@ function buildDashboard(decoded) {
   // "Clear all" is disabled only when nothing is filtered.
   const nothingToClear = computed(() => !hasFilters());
 
-  // ---- top bar: title + live readouts + filter strip, ONE band --------------
+  // ---- top bar: title + live readouts + filter strip, ONE row --------------
   // Masthead, stats panel and filter bar used to stack as three bands; the
   // consolidated top bar keeps the same pieces (title, four stat readouts,
   // chip strip, clear button) in two rows: readouts inline with the title,
@@ -402,13 +402,13 @@ function buildDashboard(decoded) {
             <span class="stat-label">avg duration</span>
           </div>
         </div>
-      </div>
-      <div class="filters">
-        <span class="filters-label">Filters</span>
-        <div class="chips">${chips}</div>
-        <button class="clear" disabled=${nothingToClear} onclick=${clearAll}>
-          Clear all
-        </button>
+        <div class="filters">
+          <span class="filters-label">Filters</span>
+          <div class="chips">${chips}</div>
+          <button class="clear" disabled=${nothingToClear} onclick=${clearAll}>
+            Clear all
+          </button>
+        </div>
       </div>
     </header>
   `;
@@ -417,8 +417,11 @@ function buildDashboard(decoded) {
   // Only the visible window of the filtered set is ever materialized into
   // row objects; virtualKeyed keeps DOM identity for rows that stay on screen.
   const scrollTop = signal(0);
-  // 15 rows × 28px — bound to the CSS .table-scroll height.
-  const viewportHeight = signal(420);
+  // The scroll container is a flexible grid row (fills the vertical space
+  // left after topbar + charts); its clientHeight is read back into
+  // `viewportHeight` once mounted, so the virtual window matches the CSS.
+  // The fallback only matters in layout-less envs (jsdom: clientHeight 0).
+  const viewportHeight = signal(280);
   const source = {
     count: () => filteredAll().length, // tracked: filter changes re-window
     slice(start, end) {
@@ -503,7 +506,7 @@ function buildDashboard(decoded) {
     if (scroller === null) return;
     const onScroll = () => scrollTop.set(scroller.scrollTop);
     scroller.addEventListener("scroll", onScroll);
-    viewportHeight.set(scroller.clientHeight || 420);
+    viewportHeight.set(scroller.clientHeight || 280);
   });
 
   return view;

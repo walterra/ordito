@@ -35,14 +35,17 @@
 import { effect, effectScope, html, signal } from "@orditojs/core";
 import { WEEKDAYS, CELL_COUNT, HOURS, WEEK, describeFilter } from "./filters.js";
 
-/** SVG coordinate system shared by all charts. */
+/** SVG coordinate system shared by all charts. Kept short so a full chart
+ *  panel (header + svg + readout) lands at ~150–190px on screen: the grid
+ *  panel renders VB_W across ~400–460 client px, so VB_H ≈ 104 lands the
+ *  plot at ~125–140px. */
 const VB_W = 340;
-const VB_H = 150;
+const VB_H = 104;
 /** Plot area inside the viewBox (room for the x-axis labels below). */
 const PLOT_X = 6;
 const PLOT_W = VB_W - PLOT_X - 6;
-const PLOT_Y = 8;
-const PLOT_H = 112;
+const PLOT_Y = 3;
+const PLOT_H = 86;
 
 /** Locale-aware integer format for counts. */
 const fmt = (n) => n.toLocaleString("en-US");
@@ -52,10 +55,11 @@ const fmt = (n) => n.toLocaleString("en-US");
  * HERE (a presentation attribute on every axis <text>), not via a CSS
  * font-size that compensates for the viewBox scale: chart code owns the
  * instrument's typography, and the sizing no longer drifts if the CSS
- * `.axis` rule or the panel width changes. VB_W renders ~2× on screen, so
- * 6.5 viewBox units land at a readable ~10–13px.
+ * `.axis` rule or the panel width changes. A 3-column grid renders VB_W
+ * across ~400–460 client px (~1.2–1.35×), so 8 viewBox units land at a
+ * readable ~10px.
  */
-const AXIS_FONT = 6.5;
+const AXIS_FONT = 8;
 
 /**
  * Split the header count readout into two spans — "shown / total" — so the
@@ -303,11 +307,11 @@ export function createRangeHistogram(opts) {
   };
   // Axis labels: value at the range edges.
   const axis = svgEl("text", {
-    x: PLOT_X, y: VB_H - 6, class: "axis", "font-size": AXIS_FONT,
+    x: PLOT_X, y: VB_H - 3, class: "axis", "font-size": AXIS_FONT,
   });
   axis.textContent = label(0).split("–")[0] ?? "";
   const axisEnd = svgEl("text", {
-    x: PLOT_X + PLOT_W, y: VB_H - 6, class: "axis", "text-anchor": "end",
+    x: PLOT_X + PLOT_W, y: VB_H - 3, class: "axis", "text-anchor": "end",
     "font-size": AXIS_FONT,
   });
   axisEnd.textContent = label(count - 1);
@@ -495,7 +499,7 @@ export function createCategoryChart(opts) {
     fullBars.push(fb);
     filterBars.push(rb);
     const t = svgEl("text", {
-      x: x + barW / 2, y: VB_H - 6, class: "axis", "text-anchor": "middle",
+      x: x + barW / 2, y: VB_H - 3, class: "axis", "text-anchor": "middle",
       "font-size": AXIS_FONT,
     });
     t.textContent = labels[b];
@@ -642,7 +646,7 @@ export function createCategoryChart(opts) {
       const b = hoverSig();
       readoutEl.textContent =
         b < 0
-          ? "click to filter"
+          ? `${fmt(totalFull)} trips total`
           : `${labels[b]} — ${fmt(sc[b])} shown · ${fmt(full[b])} total`;
     });
   };
@@ -666,14 +670,14 @@ export function createCategoryChart(opts) {
  */
 export function createHeatmap(opts) {
   const { title, full, filtered, selfFiltered, selected, onToggle, onBrush, onClear } = opts;
-  const CELL_W = (PLOT_W - 26) / HOURS;
-  const CELL_H = 12.5;
-  const X0 = 26; // room for weekday labels
-  const Y0 = 8;
+  const CELL_W = (PLOT_W - 24) / HOURS;
+  const CELL_H = 11;
+  const X0 = 24; // room for weekday labels
+  const Y0 = 3;
   const max = Math.max(1, ...full);
 
   const svg = svgEl("svg", {
-    viewBox: `0 0 ${VB_W} ${Y0 + WEEK * CELL_H + 22}`,
+    viewBox: `0 0 ${VB_W} ${Y0 + WEEK * CELL_H + 16}`,
     class: "chart-svg heatmap",
     role: "img",
     "aria-label": title,
@@ -700,7 +704,7 @@ export function createHeatmap(opts) {
   }
   for (let h = 0; h < HOURS; h += 3) {
     const label = svgEl("text", {
-      x: X0 + h * CELL_W + CELL_W / 2, y: Y0 + WEEK * CELL_H + 14,
+      x: X0 + h * CELL_W + CELL_W / 2, y: Y0 + WEEK * CELL_H + 12,
       class: "axis", "text-anchor": "middle", "font-size": AXIS_FONT,
     });
     label.textContent = `${String(h).padStart(2, "0")}`;
@@ -760,14 +764,14 @@ export function createHeatmap(opts) {
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0) return null;
     const x = (e.clientX - rect.left) * (VB_W / rect.width);
-    const y = (e.clientY - rect.top) * ((Y0 + WEEK * CELL_H + 22) / rect.height);
+    const y = (e.clientY - rect.top) * ((Y0 + WEEK * CELL_H + 16) / rect.height);
     const h = Math.floor((x - X0) / CELL_W);
     const wd = Math.floor((y - Y0) / CELL_H);
     const hc = h < 0 ? 0 : h >= HOURS ? HOURS - 1 : h;
     const wdc = wd < 0 ? 0 : wd >= WEEK ? WEEK - 1 : wd;
     return wdc * HOURS + hc;
   };
-  const HEAT_VB_H = Y0 + WEEK * CELL_H + 22;
+  const HEAT_VB_H = Y0 + WEEK * CELL_H + 16;
   const cellsOfBox = ({ wd0, wd1, h0, h1 }) => {
     const out = [];
     for (let wd = wd0; wd <= wd1; wd++) {
@@ -888,7 +892,7 @@ export function createHeatmap(opts) {
       const sc = selfFiltered();
       const c = hoverSig();
       if (c < 0) {
-        readoutEl.textContent = "hover the grid";
+        readoutEl.textContent = `${fmt(totalFull)} trips total`;
       } else {
         const wd = Math.floor(c / HOURS);
         const h = c % HOURS;

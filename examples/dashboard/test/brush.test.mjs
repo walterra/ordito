@@ -37,13 +37,14 @@ const root = join(here, "..");
 const binPath = join(root, "data", "trips.bin");
 
 // Chart geometry constants, mirrored from src/charts.js.
-const VB_W = 340, VB_H = 150, PLOT_X = 6, PLOT_W = 328;
+const VB_W = 340, VB_H = 104, PLOT_X = 6, PLOT_W = 328;
 const FARE_BINS = 36;
 const FARE_BIN_W = PLOT_W / FARE_BINS;
 const CAT_N = 6, CAT_GAP = 10;
 const CAT_BAR_W = (PLOT_W - CAT_GAP * (CAT_N - 1)) / CAT_N;
-const HEAT_W = VB_W, HEAT_H = 8 + 7 * 12.5 + 22; // viewBox height of heatmap
-const HEAT_X0 = 26, HEAT_CELL_W = (PLOT_W - 26) / 24, HEAT_CELL_H = 12.5;
+const HEAT_Y0 = 3;
+const HEAT_W = VB_W, HEAT_H = HEAT_Y0 + 7 * 11 + 16; // viewBox height of heatmap
+const HEAT_X0 = 24, HEAT_CELL_W = (PLOT_W - 24) / 24, HEAT_CELL_H = 11;
 
 test("dashboard brush gestures", async (t) => {
   if (!existsSync(binPath)) {
@@ -134,7 +135,7 @@ test("dashboard brush gestures", async (t) => {
     stubRect(heatSvg, HEAT_W, HEAT_H);
     const cellXY = (h, wd) => [
       HEAT_X0 + h * HEAT_CELL_W + HEAT_CELL_W / 2,
-      8 + wd * HEAT_CELL_H + HEAT_CELL_H / 2,
+      HEAT_Y0 + wd * HEAT_CELL_H + HEAT_CELL_H / 2,
     ];
 
     // -----------------------------------------------------------------------
@@ -408,7 +409,7 @@ test("dashboard brush gestures", async (t) => {
       await settle();
       assert.equal(chips().length, 1);
       const bx0 = HEAT_X0 + 8 * HEAT_CELL_W;
-      const by0 = 8 + 1 * HEAT_CELL_H;
+      const by0 = HEAT_Y0 + 1 * HEAT_CELL_H;
 
       // Press INSIDE the box (Tue 09), drag +2 hours / +1 weekday →
       // Tue..Thu × 10..12.
@@ -422,10 +423,10 @@ test("dashboard brush gestures", async (t) => {
       assert.match(chipText(), /Tue 10:00/, "box translated by (+1 weekday, +2 hours)");
       const movedBox = bandOf(heatSvg);
       assert.ok(Math.abs(movedBox.x - (HEAT_X0 + 10 * HEAT_CELL_W)) < 1e-6, "box moved right by 2 hours");
-      assert.ok(Math.abs(movedBox.y - (8 + 2 * HEAT_CELL_H)) < 1e-6, "box moved down by 1 weekday");
+      assert.ok(Math.abs(movedBox.y - (HEAT_Y0 + 2 * HEAT_CELL_H)) < 1e-6, "box moved down by 1 weekday");
 
       // LEFT (hour) edge: 2px inside, drag 3 hours left → hours 7..12.
-      ptr(heatSvg, "pointerdown", HEAT_X0 + 10 * HEAT_CELL_W + 2, 8 + 2 * HEAT_CELL_H + 6);
+      ptr(heatSvg, "pointerdown", HEAT_X0 + 10 * HEAT_CELL_W + 2, HEAT_Y0 + 2 * HEAT_CELL_H + 6);
       const [lx, ly] = cellXY(7, 2);
       ptr(heatSvg, "pointermove", lx, ly);
       await settle();
@@ -435,13 +436,13 @@ test("dashboard brush gestures", async (t) => {
       assert.ok(Math.abs(bandOf(heatSvg).x - (HEAT_X0 + 7 * HEAT_CELL_W)) < 1e-6, "hour edge followed the drag");
 
       // TOP (weekday) edge: 2px inside, drag up to Sunday → weekdays 0..4.
-      ptr(heatSvg, "pointerdown", 160, 8 + 2 * HEAT_CELL_H + 2);
-      ptr(heatSvg, "pointermove", 160, 8 + 1);
+      ptr(heatSvg, "pointerdown", 160, HEAT_Y0 + 2 * HEAT_CELL_H + 2);
+      ptr(heatSvg, "pointermove", 160, HEAT_Y0 + 1);
       await settle();
-      ptr(heatSvg, "pointerup", 160, 8 + 1);
+      ptr(heatSvg, "pointerup", 160, HEAT_Y0 + 1);
       await settle();
       assert.match(chipText(), /Sun 07:00/, "top edge resized to Sunday");
-      assert.ok(Math.abs(bandOf(heatSvg).y - 8) < 1e-6, "weekday edge followed the drag");
+      assert.ok(Math.abs(bandOf(heatSvg).y - HEAT_Y0) < 1e-6, "weekday edge followed the drag");
       await clearAll();
     });
 
