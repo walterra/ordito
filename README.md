@@ -84,6 +84,7 @@ const dispose = hydrate(root, () => view); // bind onto the existing markup,
 ## Data on the wire
 
 - `table()` / `query()` — the columnar in-memory contract: borrowed columns, zero-copy `slice()` views, lazy plans.
+- `createGrid()` — the headless UI grid: sort/filter/selection/pagination/visibility as plain signals, a lazy `windowed` source (`count()` + `slice()`) that `virtualKeyed()` windows directly, and `groupBy: { column, aggregate? }` (#100): windowed items become `{ kind: "group", key, label, rowIds } | { kind: "row", row }` — group headers window and key like rows (stable `String`-derived keys, group order follows the sort, `aggregate(rows)` labels the header), and `toggleGroup()` collapses a group to its header. Without `groupBy`, items are exactly the plain rows.
 - `encodeTable` / `decodeTable` / `roundTripTable` — ordito's own versioned binary wire format: zero-copy numeric columns, bool validity bitmaps, and a documented Arrow mapping for the transport seam between workers/servers.
 - **`@orditojs/arrow`** (companion package) — `arrowTable(bytes)` decodes an Arrow IPC stream (primitive types, utf8, dictionary encoding, validity bitmaps, multi-batch append) into a `Table`; numeric columns are typed-array views into the input buffer. `rawTable()` in core is the public seam for adapter authors.
 
