@@ -41,6 +41,23 @@ export interface PopoverOptions {
   class?: string;
   /** The measurement seam forwarded to core's `overlay()`. */
   measure?: OverlayOptions["measure"];
+  /**
+   * Dismissal (forwarded to core's `overlay()`, #93): a document-level
+   * `mousedown` outside the popover and/or the Escape key call `onDismiss`
+   * when opted in. All off by default — the caller owns closing and decides
+   * what dismissal means (dispose the handle, flip a signal, ...). See
+   * core's `OverlayOptions` for the outside test (`isTargetOutside`) and
+   * the Escape-swallow decision (`stopEscape`, default: let it bubble).
+   */
+  dismissOnOutsideClick?: boolean;
+  /** Dismiss on the Escape key (forwarded). */
+  dismissOnEscape?: boolean;
+  /** Called when either dismiss trigger fires (forwarded). */
+  onDismiss?: () => void;
+  /** Custom outside test (forwarded); default: outside the popover element. */
+  isTargetOutside?: (target: EventTarget | null) => boolean;
+  /** Stop Escape propagation on dismiss (forwarded; default: let it bubble). */
+  stopEscape?: boolean;
 }
 
 /**
@@ -56,5 +73,14 @@ export function popover(options: PopoverOptions): OverlayResult {
     padding,
     ...(placement !== undefined ? { placement } : {}),
     ...(measure !== undefined ? { measure } : {}),
+    ...(options.dismissOnOutsideClick !== undefined
+      ? { dismissOnOutsideClick: options.dismissOnOutsideClick }
+      : {}),
+    ...(options.dismissOnEscape !== undefined ? { dismissOnEscape: options.dismissOnEscape } : {}),
+    ...(options.onDismiss !== undefined ? { onDismiss: options.onDismiss } : {}),
+    ...(options.isTargetOutside !== undefined
+      ? { isTargetOutside: options.isTargetOutside }
+      : {}),
+    ...(options.stopEscape !== undefined ? { stopEscape: options.stopEscape } : {}),
   });
 }

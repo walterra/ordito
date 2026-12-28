@@ -14,6 +14,14 @@
  * geometry math goes through an injectable `measure` seam (or the exported
  * pure {@link computeOverlayPosition}), so tests run against injected rects
  * even though `getBoundingClientRect` returns zeros in jsdom.
+ *
+ * Dismissal (#93): `overlay()` can optionally watch for the two gestures
+ * every anchored popover needs — a pointer press outside the overlay
+ * (`dismissOnOutsideClick`) and the Escape key (`dismissOnEscape`). Both are
+ * off by default (back-compat); each fires {@link OverlayOptions.onDismiss}
+ * and both listeners are removed when the overlay is disposed. Escape is
+ * never swallowed by default — the event keeps bubbling so nested consumers
+ * (tag entry, menus) observe it first; opt in with `stopEscape`.
  */
 import { effect } from "../kernel/effect.ts";
 import { untrack } from "../kernel/signal.ts";
@@ -157,6 +165,42 @@ export interface OverlayOptions {
    * from recorded rects (tests, virtual geometry, server measurements).
    */
   measure?: () => OverlayMeasurement;
+  /**
+   * Dismiss on a pointer press outside the overlay (default `false`). While
+   * enabled, a document-level `mousedown` whose target fails
+   * {@link isTargetOutside} calls {@link onDismiss}. The overlay does not
+   * close itself — the caller owns the open state and reacts to the
+   * callback (dispose this overlay, flip a signal, ...).
+   *
+   * Trigger-reopen ordering: the listener runs on `mousedown` (bubble phase,
+   * document level), and a `click` always fires after the `mousedown` that
+   * precedes it — so a trigger button's own click handler runs after any
+   * dismiss and can reopen the overlay in the same gesture.
+   */
+  dismissOnOutsideClick?: boolean;
+  /**
+   * Dismiss on the Escape key (default `false`). While enabled, any
+   * `keydown` Escape that bubbles to the document calls {@link onDismiss}.
+   */
+  dismissOnEscape?: boolean;
+  /** Called when either dismiss trigger fires. */
+  onDismiss?: () => void;
+  /**
+   * The outside test used by `dismissOnOutsideClick`. Defaults to
+   * `!element.contains(target)` — everything outside the overlay wrapper.
+   * Return `false` for targets that should not dismiss (e.g. the trigger
+   * itself, so its own click toggles instead of dismiss-then-reopen).
+   */
+  isTargetOutside?: (target: EventTarget | null) => boolean;
+  /**
+   * Stop Escape propagation when `dismissOnEscape` fires (default `false`).
+   * The listener sits on the document — the last stop of the in-document
+   * propagation path — so everything nested inside the overlay (tag entry,
+   * menus) observes Escape first regardless of this option. Swallowing here
+   * would only hide the event from window-level listeners, a surprising
+   * side effect; opt in when the overlay should own the key outright.
+   */
+  stopEscape?: boolean;
 }
 
 /** The result of one placement computation. */
@@ -320,6 +364,13 @@ function rectOf(rect: DOMRect): Rect {
  * scroll/resize listeners reposition imperatively otherwise. Both listeners
  * and all effects are removed when the overlay is disposed (explicitly, or
  * with the current kernel scope).
+ *
+ * Dismissal: when `options.dismissOnOutsideClick` / `options.dismissOnEscape`
+ * are set, document-level `mousedown`/`keydown` listeners watch for the
+ * gesture and call `options.onDismiss` (see {@link OverlayOptions} for the
+ * outside test and the Escape-swallow decision). The listeners are removed
+ * by `dispose()` exactly like the scroll/resize ones — no leak past the
+ * overlay's lifetime.
  */
 export function overlay(
   anchor: Element,
@@ -347,6 +398,23 @@ export function overlay(
         },
       };
     });
+
+  // Dismissal (#93): document-level listeners, registered only for the
+  // gestures the caller opted into and removed with everything else on
+  // teardown. They notify (onDismiss); the caller owns the open state.
+  const isOutside =
+    options?.isTargetOutside ??
+    ((target: EventTarget | null): boolean => !element.contains(target as Node | null));
+  const onDocMouseDown = (event: Event): void => {
+    if (isOutside(event.target)) options?.onDismiss?.();
+  };
+  const onDocKeyDown = (event: Event): void => {
+    if ((event as KeyboardEvent).key !== "Escape") return;
+    if (options?.stopEscape) event.stopPropagation();
+    options?.onDismiss?.();
+  };
+  if (options?.dismissOnOutsideClick) doc.addEventListener("mousedown", onDocMouseDown);
+  if (options?.dismissOnEscape) doc.addEventListener("keydown", onDocKeyDown);
 
   // The overlay element wraps the portalled content so every top-level
   // node is positioned as one unit.
@@ -384,6 +452,8 @@ export function overlay(
     isDisposed = true;
     win?.removeEventListener("scroll", onActivity, true);
     win?.removeEventListener("resize", onActivity);
+    if (options?.dismissOnOutsideClick) doc.removeEventListener("mousedown", onDocMouseDown);
+    if (options?.dismissOnEscape) doc.removeEventListener("keydown", onDocKeyDown);
     tracker.dispose();
     handle.dispose();
     element.parentNode?.removeChild(element);
