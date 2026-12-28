@@ -30,4 +30,4 @@ export {
   type MutationOptions,
   type OptimisticContext,
 } from "./mutation.ts";
-export { clearResourceCache } from "./cache.ts";
+export { clearResourceCache, evictResource, evictOldestResources } from "./cache.ts";
