@@ -34,6 +34,7 @@ export {
 export {
   updateResource,
   listResourceKeys,
+  resourceKey,
   peekResource,
   invalidateResources,
 } from "./resource/resource.ts";
