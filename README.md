@@ -43,6 +43,8 @@ Three layers, one graph:
 | **Arrow / IPC** | A versioned binary wire format (`encodeTable`/`decodeTable`) with zero-copy numeric columns for worker/transport boundaries. The Arrow IPC reader lives in the companion package **`@orditojs/arrow`** (`arrowTable`). | `encodeTable`, `decodeTable`, `roundTripTable` |
 | **Devtools** | Effect-run and DOM-write counters making "changing X wakes exactly {Y}" a testable assertion; zero overhead when no trace is active. | `startTracing` |
 
+**`swr` windows and optimistic writes.** `swr` defaults to `0`: cached data is stale the moment it settles, so every tracked read fires a background refetch — and a refetch that resolves after an optimistic write overwrites it ("my optimistic update randomly reverts"). While a `mutation({ optimistic })` run's writes are live, their keys are held against revalidation (any inflight refetch is aborted; invalidations mark stale without refetching) and revalidate when the run settles — commit flows through your `invalidates`, rollback re-fetches the truth. Opt out per mutation with `holdRevalidation: false`. For keys that accept optimistic writes, still prefer a nonzero window sized to your server's settle time — e.g. a chat page pinning `swr: 30_000` on its message resources while optimistic appends and streamed deltas race background revalidation. Standalone `updateResource` writes are not transactions and get no hold.
+
 ## Binding rules (the whole contract)
 
 An interpolated value in `html` is, by context:

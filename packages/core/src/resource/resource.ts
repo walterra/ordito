@@ -57,6 +57,21 @@ export interface ResourceOptions<T = unknown> {
    * Ms window during which cached data reads as "fresh". Outside it, a read
    * marks the data "stale" and fires one background refresh per window.
    * Default 0.
+   *
+   * CAREFUL with `swr: 0` + optimistic writes: the default zero-length
+   * window means cached data is stale the moment it settles, so every
+   * tracked read fires a background refetch. A refetch that resolves after
+   * an optimistic write (`mutation({ optimistic })`, `updateResource`)
+   * overwrites it — last-writer semantics — which reads as "my optimistic
+   * update randomly reverts". While a mutation's optimistic write is live
+   * its own invalidations and swr-window reads hold the refetch (it fires
+   * when the run settles); opt out per mutation with
+   * `mutation({ holdRevalidation: false })`. Standalone `updateResource`
+   * writes are never protected: they are not transactions. For keys that
+   * accept optimistic writes, prefer a nonzero window sized to the server's
+   * settle time — e.g. a chat page streaming message deltas over a
+   * connection while optimistic appends land client-side pins a 30s window
+   * so background revalidation never races the stream.
    */
   swr?: number;
   /** Seed the cache entry (e.g. from an SSR payload). */
