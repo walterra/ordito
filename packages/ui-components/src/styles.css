@@ -286,6 +286,30 @@
 
 /* --- popover -------------------------------------------------------------- */
 
+.oc-popover-host {
+  position: relative;
+  display: inline-block;
+}
+
+.oc-popover__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--oc-space-2);
+  padding: var(--oc-space-2) var(--oc-space-3);
+  font-family: var(--oc-font-family);
+  font-size: var(--oc-font-size-base);
+  color: var(--oc-color-text);
+  background: var(--oc-color-surface);
+  border: 1px solid var(--oc-color-border);
+  border-radius: var(--oc-radius);
+  cursor: pointer;
+}
+
+.oc-popover__trigger:focus-visible {
+  outline: 2px solid var(--oc-color-focus);
+  outline-offset: 2px;
+}
+
 .oc-popover {
   padding: var(--oc-space-3) var(--oc-space-4);
   background: var(--oc-color-bg);
