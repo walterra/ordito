@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/charts",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "First-party charting for ordito: reactive SVG charts from columnar data, zero third-party runtime dependencies. Theme-agnostic by default (currentColor/opacity/rgba) and CSP-safe; @orditojs/core is a peer dependency (one shared kernel instance).",
   "keywords": [
     "charts",

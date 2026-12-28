@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/react-adapter",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "First-party React interop for ordito: hooks (useOrditoResource, useOrditoSignal, useOrditoMutation) that consume ordito state through useSyncExternalStore. Zero runtime dependencies: @orditojs/core and react are peer dependencies (one shared kernel instance).",
   "keywords": [
     "react",
