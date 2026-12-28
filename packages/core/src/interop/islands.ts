@@ -39,6 +39,10 @@
  * }
  * ```
  *
+ * The ref'd container carries the marker and is the scan root at the same
+ * time — the scan matches the root itself, not just its descendants, so this
+ * pattern mounts.
+ *
  * The reverse direction (React inside ordito) is the component adapter in
  * `src/interop/adapter.ts`; the migration-codemod mapping lives in that
  * module's docs.
@@ -46,8 +50,11 @@
  * ## Discovery rules
  *
  * - By default every element matching `[data-ordito-island]` inside the scan
- *   root is a marker; `options.selector` replaces the selector entirely and
- *   `options.attribute` replaces the attribute the island id is read from.
+ *   root is a marker — and so is the root itself when it carries the marker
+ *   (`mountIslands(el)` mounts `el`, matching a whole-document scan; a
+ *   `Document` root is never its own marker). `options.selector` replaces the
+ *   selector entirely and `options.attribute` replaces the attribute the
+ *   island id is read from.
  * - The marker's attribute value names the island: `defineIsland(fn, "id")`
  *   registers it under `"id"`, and only the islands passed via
  *   `options.islands` (or all registered ones, by default) are candidates.
@@ -207,6 +214,19 @@ export function mountIslands(
   };
 
   function scan(scopeRoot: Element | Document): void {
+    // querySelectorAll never includes the element it is called on, so match
+    // the root itself first; otherwise a marker sitting on the scan root
+    // (the natural host-framework pattern: a container ref carrying the
+    // marker) would be silently skipped. Only node type 1 (Element) can
+    // carry markers — Document/other roots fall through to the query below.
+    // Re-entry via mountMarker's scan(el) terminates because mountMarker
+    // skips already-tracked elements. nodeType is checked instead of
+    // `instanceof Element` because these tests run under jsdom, whose
+    // globals are not exposed on globalThis.
+    if (scopeRoot.nodeType === 1 /* Node.ELEMENT_NODE */) {
+      const root = scopeRoot as Element;
+      if (root.matches(selector)) mountMarker(root);
+    }
     for (const node of [...scopeRoot.querySelectorAll(selector)]) {
       mountMarker(node as Element);
     }
