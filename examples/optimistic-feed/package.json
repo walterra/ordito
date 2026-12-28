@@ -1,0 +1,15 @@
+{
+  "name": "optimistic-feed-demo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "ordito example — infinite feed with an offline mutation queue: optimistic likes/follows, FIFO retry + rollback, reconnect handling. The demo itself ships zero runtime dependencies (browser code resolves @orditojs/core through the import map).",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@orditojs/core": "workspace:*",
+    "jsdom": "^31.3.0"
+  }
+}
