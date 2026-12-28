@@ -657,17 +657,17 @@ export function createGeoMap(opts) {
         <h3>${title}</h3>
         <span class="chart-side">
           <span class="chart-range" data-range></span>
+          <span class="chart-hover" data-hover></span>
           <span class="chart-total" data-total></span>
         </span>
       </figcaption>
       <div class="chart-svg-slot" data-slot></div>
-      <p class="chart-readout" data-readout></p>
     </figure>
   `;
   body.fragment.querySelector("[data-slot]").appendChild(svg);
 
   const totalEl = body.fragment.querySelector("[data-total]");
-  const readoutEl = body.fragment.querySelector("[data-readout]");
+  const hoverEl = body.fragment.querySelector("[data-hover]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
   const effects = () => {
@@ -711,11 +711,11 @@ export function createGeoMap(opts) {
       const fc = filtered();
       const h = hoverSig();
       if (h === null) {
-        readoutEl.textContent = "";
+        hoverEl.textContent = "";
       } else if (h.cell < 0) {
-        readoutEl.textContent = `${h.lat.toFixed(3)}, ${h.lon.toFixed(3)} — outside the grid`;
+        hoverEl.textContent = `${h.lat.toFixed(3)}, ${h.lon.toFixed(3)} — outside the grid`;
       } else {
-        readoutEl.textContent = `${h.lat.toFixed(3)}, ${h.lon.toFixed(3)} — ${fmt(fc[h.cell])} shown · ${fmt(full[h.cell])} total`;
+        hoverEl.textContent = `${h.lat.toFixed(3)}, ${h.lon.toFixed(3)} — ${fmt(fc[h.cell])} shown · ${fmt(full[h.cell])} total`;
       }
     });
   };

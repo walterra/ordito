@@ -325,6 +325,11 @@ code {
 /* range + total live on one line with the title: nowrap + ellipsis so a
    long filter description can never wrap the caption taller (stable panel
    heights across filter states). */
+/* Active-selection range + hover info live on ONE header line with the
+   count readout (no per-chart footer band): the range describes the active
+   filter, the hover span describes the cell under the pointer, and the
+   total is the shown/total pair. All nowrap + ellipsis on a fixed-height
+   caption — panel heights never change across filter/hover states. */
 .chart-range {
   font-family: var(--mono);
   font-size: 10px;
@@ -335,11 +340,20 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chart-hover {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Axis label color/family live here; the SIZE is a deliberate viewBox-unit
    attribute set in charts.js (AXIS_FONT) so it never drifts with panel
    width or with this rule. */
 .axis { fill: var(--muted); font-family: var(--mono); }
-
 .heat-cell { fill: var(--bar-filter); cursor: pointer; }
 
 /* ---- pickup map ---------------------------------------------------------- */
@@ -380,21 +394,6 @@ code {
   fill: var(--muted);
   font-family: var(--mono);
   font-size: 9px;
-}
-
-/* Hover readout: one fixed-height line, never wraps — panel heights are
-   identical in every filter/hover state. */
-.chart-readout {
-  margin: 0;
-  height: 12px;                /* bound by test/chip-strip.test.mjs */
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 
 /* ---- virtualized table ------------------------------------------------------ */

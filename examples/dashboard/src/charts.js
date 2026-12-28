@@ -336,18 +336,18 @@ export function createRangeHistogram(opts) {
         <h3>${title}</h3>
         <span class="chart-side">
           <span class="chart-range" data-range></span>
+          <span class="chart-hover" data-hover></span>
           <span class="chart-total" data-total></span>
         </span>
       </figcaption>
       <div class="chart-svg-slot"></div>
-      <p class="chart-readout" data-readout></p>
     </figure>
   `;
   body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
 
   const totalEl = body.fragment.querySelector("[data-total]");
   const totalParts = splitTotal(totalEl);
-  const readoutEl = body.fragment.querySelector("[data-readout]");
+  const hoverEl = body.fragment.querySelector("[data-hover]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
   const effects = () => {
@@ -384,9 +384,9 @@ export function createRangeHistogram(opts) {
     effect(() => {
       const sc = selfFiltered();
       const b = hoverSig();
-      readoutEl.textContent =
+      hoverEl.textContent =
         b < 0
-          ? `${fmt(totalFull)} trips total`
+          ? ""
           : `${label(b)} — ${fmt(sc[b])} shown · ${fmt(full[b])} total`;
     });
   };
@@ -563,18 +563,18 @@ export function createCategoryChart(opts) {
         <h3>${title}</h3>
         <span class="chart-side">
           <span class="chart-range" data-range></span>
+          <span class="chart-hover" data-hover></span>
           <span class="chart-total" data-total></span>
         </span>
       </figcaption>
       <div class="chart-svg-slot"></div>
-      <p class="chart-readout" data-readout></p>
     </figure>
   `;
   const slot = body.fragment.querySelector(".chart-svg-slot");
   slot.appendChild(svg);
   const totalEl = body.fragment.querySelector("[data-total]");
   const totalParts = splitTotal(totalEl);
-  const readoutEl = body.fragment.querySelector("[data-readout]");
+  const hoverEl = body.fragment.querySelector("[data-hover]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
   // ----- pointer interaction: click toggles, drag brushes a span -----------
@@ -674,9 +674,9 @@ export function createCategoryChart(opts) {
     effect(() => {
       const sc = selfFiltered();
       const b = hoverSig();
-      readoutEl.textContent =
+      hoverEl.textContent =
         b < 0
-          ? `${fmt(totalFull)} trips total`
+          ? ""
           : `${labels[b]} — ${fmt(sc[b])} shown · ${fmt(full[b])} total`;
     });
   };
@@ -780,17 +780,17 @@ export function createHeatmap(opts) {
         <h3>${title}</h3>
         <span class="chart-side">
           <span class="chart-range" data-range></span>
+          <span class="chart-hover" data-hover></span>
           <span class="chart-total" data-total></span>
         </span>
       </figcaption>
       <div class="chart-svg-slot"></div>
-      <p class="chart-readout" data-readout></p>
     </figure>
   `;
   body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
   const totalEl = body.fragment.querySelector("[data-total]");
   const totalParts = splitTotal(totalEl);
-  const readoutEl = body.fragment.querySelector("[data-readout]");
+  const hoverEl = body.fragment.querySelector("[data-hover]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
   // ----- pointer interaction: click toggles, drag brushes the grid --------
@@ -927,11 +927,11 @@ export function createHeatmap(opts) {
       const sc = selfFiltered();
       const c = hoverSig();
       if (c < 0) {
-        readoutEl.textContent = `${fmt(totalFull)} trips total`;
+        hoverEl.textContent = "";
       } else {
         const wd = Math.floor(c / HOURS);
         const h = c % HOURS;
-        readoutEl.textContent = `${WEEKDAYS[wd]} ${String(h).padStart(2, "0")}:00 — ${fmt(sc[c])} shown · ${fmt(full[c])} total`;
+        hoverEl.textContent = `${WEEKDAYS[wd]} ${String(h).padStart(2, "0")}:00 — ${fmt(sc[c])} shown · ${fmt(full[c])} total`;
       }
     });
   };

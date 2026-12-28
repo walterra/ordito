@@ -8,9 +8,10 @@
  *
  * - the chip strip (.chips) is a fixed-height single row that scrolls
  *   sideways on overflow — its height never depends on chip count;
- * - the readouts (.stats, .filters, .chart-side, .chart-range) never wrap
- *   taller;
- * - the per-chart hover readout (.chart-readout) is one fixed-height line.
+ * - the readouts (.stats, .filters, .chart-side, .chart-range, .chart-hover)
+ *   never wrap taller;
+ * - there is no per-chart footer readout band — the consolidated caption
+ *   (.chart-side) is the only dynamic text row.
  *
  * If any of these rules is dropped, selections can change panel heights
  * again — this test fails first.
@@ -54,9 +55,11 @@ test("chart captions and hover readouts are single fixed-height lines", () => {
   const range = rule(".chart-range");
   assert.match(range, /white-space:\s*nowrap/);
   assert.match(range, /text-overflow:\s*ellipsis/, "a long range label truncates, never wraps");
-  const readout = rule(".chart-readout");
-  assert.match(readout, /height:\s*12px/);
-  assert.match(readout, /white-space:\s*nowrap/);
+  const hover = rule(".chart-hover");
+  assert.match(hover, /white-space:\s*nowrap/);
+  assert.match(hover, /text-overflow:\s*ellipsis/, "a long hover label truncates, never wraps");
+  // there is no per-chart footer readout band anymore — the caption is it.
+  assert.ok(!css.includes(".chart-readout"), "no .chart-readout footer band");
 });
 
 test("the committed base layer is real, in-budget geometry", async () => {

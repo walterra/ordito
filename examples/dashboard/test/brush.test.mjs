@@ -502,15 +502,16 @@ test("dashboard brush gestures", async (t) => {
         "out-of-range bar overlay equals the full bar too (exclude-self)",
       );
 
-      // Hover readout semantics: "shown" = visible in the selection
-      // (include-self, matching the header). Bins inside the brushed range
-      // sum to the header count; bins outside read 0.
+      // Hover semantics (now surfaced in the consolidated header): "shown"
+      // = visible in the selection (include-self, matching the header count).
+      // Bins inside the brushed range sum to the header count; bins outside
+      // read 0.
       const readShown = async (b) => {
         ptr(hourSvg, "pointermove", hourBinX(b));
         await settle();
-        const m = hourChart.querySelector("[data-readout]")
+        const m = hourChart.querySelector("[data-hover]")
           .textContent.match(/— ([\d,]+) shown/);
-        assert.ok(m, `readout parsed: ${hourChart.querySelector("[data-readout]").textContent}`);
+        assert.ok(m, `hover label parsed: ${hourChart.querySelector("[data-hover]").textContent}`);
         return num(m[1]);
       };
       assert.equal(await readShown(5), 0, "bin outside the selection shows 0");
