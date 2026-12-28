@@ -118,9 +118,11 @@ code {
 }
 
 /* ---- top bar: title + live readouts + filter strip, ONE row -------------- */
-/* A single instrument band ≤44px: title, inline readouts and the chip
-   strip share one row; active chips may wrap it taller when filters pile
-   up. Hairline dividers replace card borders. */
+/* A single instrument band, HEIGHT-STABLE in every filter state: title,
+   inline readouts and the chip strip share one row and no piece of the
+   row is allowed to wrap taller (readouts nowrap, chips scroll sideways
+   in a fixed-height strip) — selecting in any panel must never change
+   this header's height or anything below it moves. */
 
 .topbar { padding: 0; }
 .topbar-row {
@@ -137,7 +139,7 @@ code {
 .stats {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;           /* readouts never wrap the band taller */
   margin-left: auto;
 }
 .stat {
@@ -173,22 +175,42 @@ code {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;           /* the strip is one line, always */
   flex: 1 1 220px;
   min-width: 0;
   padding-left: 14px;
   border-left: 1px solid var(--line);
 }
 .filters-label {
+  white-space: nowrap;
+  flex: 0 0 auto;
   font-size: 9.5px;
   text-transform: uppercase;
   letter-spacing: 0.14em;
   color: var(--muted);
   font-weight: 600;
 }
-.chips { display: flex; gap: 5px; flex-wrap: wrap; flex: 1; }
+/* The chip strip: a fixed-height single row that scrolls sideways when
+   chips overflow — its height NEVER grows with the number of filters, so
+   the topbar (and the whole layout below it) is pixel-stable across every
+   filter state. `height` here is bound by test/chip-strip.test.mjs. */
+.chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  height: 22px;                /* exactly one chip row — do not change */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #232d40 transparent;
+}
 .chip {
   display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
   gap: 5px;
   align-items: center;
   background: var(--accent-soft);
@@ -282,8 +304,26 @@ code {
   stroke-width: 1;
   pointer-events: none;
 }
-.chart-side { display: inline-flex; gap: 8px; align-items: baseline; }
-.chart-range { font-family: var(--mono); font-size: 10px; color: var(--warm); font-variant-numeric: tabular-nums; }
+.chart-side {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+/* range + total live on one line with the title: nowrap + ellipsis so a
+   long filter description can never wrap the caption taller (stable panel
+   heights across filter states). */
+.chart-range {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--warm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Axis label color/family live here; the SIZE is a deliberate viewBox-unit
    attribute set in charts.js (AXIS_FONT) so it never drifts with panel
    width or with this rule. */
@@ -333,9 +373,14 @@ code {
   .chart-map .map-svg { height: 320px; }
 }
 
+/* Hover readout: one fixed-height line, never wraps — panel heights are
+   identical in every filter/hover state. */
 .chart-readout {
   margin: 0;
-  min-height: 12px;
+  height: 12px;                /* bound by test/chip-strip.test.mjs */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-family: var(--mono);
   font-size: 9.5px;
   line-height: 1.2;
