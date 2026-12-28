@@ -71,7 +71,13 @@ export interface ArraySchema<T> extends Schema<T[]> {
   min(n: number): ArraySchema<T>;
   /** Require at most `n` items. */
   max(n: number): ArraySchema<T>;
-  /** Allow `undefined` through untouched; otherwise delegate to this schema. */
+  /**
+   * Allow `undefined` through untouched; otherwise delegate to this schema.
+   *
+   * The result keeps the array brand and item schema internally, so
+   * `createForm` still builds a real array field (`addItem`/`removeAt`)
+   * for `tags: array(...).optional()` — only `parse` differs.
+   */
   optional(): Schema<T[] | undefined>;
 }
 
@@ -282,7 +288,15 @@ export function array<T>(item: Schema<T>): ArraySchema<T> {
     Object.defineProperty(api, ITEM_SCHEMA, { value: item, enumerable: false });
     api.min = (n) => build(n, max);
     api.max = (n) => build(min, n);
-    api.optional = () => optionalOf(api);
+    api.optional = () => {
+      // Keep the array brand and item schema on the optional wrapper, so
+      // `createForm`'s `isArraySchema` check still builds an ArrayNode for
+      // `array(...).optional()` members (issue #73); only `parse` changes.
+      const wrapped = optionalOf(api);
+      Object.defineProperty(wrapped, ARRAY_BRAND, { value: true, enumerable: false });
+      Object.defineProperty(wrapped, ITEM_SCHEMA, { value: item, enumerable: false });
+      return wrapped;
+    };
     return api;
   };
   return build(undefined, undefined);

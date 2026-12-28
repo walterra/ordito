@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createForm, type BoundaryParse } from "../src/form/form.ts";
-import { array, object, string } from "../src/form/schema.ts";
+import { array, isArraySchema, object, string } from "../src/form/schema.ts";
 
 /** Let microtasks (scheduler flush) and pending validators settle. */
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -390,5 +390,89 @@ test("form: boundary hook gates submit as a pre-check", async () => {
   const ok = await form.submit();
   assert.equal(ok.ok, true);
   assert.equal(calls.length, 1);
+  form.dispose();
+});
+// ---------------------------------------------------------------------------
+// Optional arrays & empty arrays — issue #73
+// ---------------------------------------------------------------------------
+
+test("schema: array().optional() keeps the array brand and tolerates undefined", () => {
+  const optional = array(string().min(2)).optional();
+  assert.equal(isArraySchema(optional), true); // branded: buildNode sees an array
+  assert.deepEqual(optional.parse(undefined), { ok: true, value: undefined });
+  assert.equal(optional.parse(["ok"]).ok, true);
+  assert.equal(optional.parse("nope").ok, false); // still delegates to the array rules
+});
+
+test("form: optional array field is a real ArrayFieldApi (issue #73)", () => {
+  const form = createForm(object({ tags: array(string().min(1)).optional() }), { url: "/x" });
+  const tags = form.fields.tags;
+  assert.equal(typeof tags.addItem, "function");
+  assert.equal(typeof tags.removeAt, "function");
+  assert.equal(tags.items().length, 0);
+  const item = tags.addItem("a");
+  assert.equal(tags.items().length, 1);
+  assert.equal(item.value(), "a");
+  form.dispose();
+});
+
+test("form: empty required array validates as an empty array (issue #73)", async () => {
+  const form = createForm(object({ tags: array(string().min(1)) }), { url: "/x" });
+  // An empty array collects as [], not as a missing value: no "Expected an array".
+  assert.deepEqual(form.values(), { tags: [] });
+  assert.equal(await form.validateAll(), true);
+  assert.equal(form.fields.tags.error(), undefined);
+
+  // Adding an item keeps validation working; a min(1) violation still reports.
+  const minForm = createForm(object({ tags: array(string()).min(1) }), { url: "/y" });
+  assert.equal(await minForm.validateAll(), false);
+  assert.equal(minForm.fields.tags.error(), "Must have at least 1 items");
+  minForm.fields.tags.addItem("a");
+  assert.equal(await minForm.validateAll(), true);
+  form.dispose();
+  minForm.dispose();
+});
+
+test("form: empty optional array collects as [] and validates", async () => {
+  const form = createForm(object({ tags: array(string().min(1)).optional() }), { url: "/x" });
+  // Documented semantics: an empty (optional or required) array field
+  // collects as []; the optional schema accepts it untouched.
+  assert.deepEqual(form.values(), { tags: [] });
+  assert.equal(await form.validateAll(), true);
+  assert.equal(form.valid(), true);
+
+  // An optional array whose item schema declares min(1) still fails when
+  // empty: the collected [] flows into the array's own min rule.
+  const minForm = createForm(object({ tags: array(string()).min(1).optional() }), { url: "/y" });
+  assert.equal(await minForm.validateAll(), false);
+  assert.equal(minForm.fields.tags.error(), "Must have at least 1 items");
+  minForm.fields.tags.addItem("a");
+  assert.equal(await minForm.validateAll(), true);
+  minForm.dispose();
+  form.dispose();
+});
+
+test("form: optional array addItem/removeAt round-trip flows into collect/values", async () => {
+  const form = createForm(object({ tags: array(string().min(2)).optional() }), { url: "/x" });
+  const tags = form.fields.tags;
+  tags.addItem("aa");
+  tags.addItem("bb");
+  assert.deepEqual(form.values(), { tags: ["aa", "bb"] });
+  assert.equal(tags.items().length, 2);
+
+  // Per-item channels still rank under an optional array.
+  tags.items()[1]?.value.set("c");
+  await settle();
+  assert.equal(tags.items()[1]?.error(), "Must be at least 2 characters");
+  assert.equal(tags.error(), "Must be at least 2 characters");
+
+  tags.removeAt(0);
+  assert.deepEqual(form.values(), { tags: ["c"] });
+  assert.equal(tags.items().length, 1);
+  assert.equal(await form.validateAll(), false);
+
+  tags.items()[0]?.value.set("cc");
+  assert.equal(await form.validateAll(), true);
+  assert.deepEqual(form.values(), { tags: ["cc"] });
   form.dispose();
 });
