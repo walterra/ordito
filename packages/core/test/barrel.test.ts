@@ -106,6 +106,11 @@ const REQUIRED_EXPORTS = [
   "withCollector",
 ];
 
+/** Regex group accessor: match groups are `string | undefined` under noUncheckedIndexedAccess. */
+function group(m: RegExpMatchArray, i: number): string {
+  return m[i] ?? "";
+}
+
 /** Extract the names from an `export { ... }` clause body. */
 function clauseNames(body: string): string[] {
   return body
@@ -137,17 +142,18 @@ function parseDts(source: string): DtsSurface {
   // `export { ... } [from "..."]` — names prefixed with `type` are
   // type-only; a name in `export type { ... }` is always type-only.
   for (const m of code.matchAll(/\bexport\s+(type\s+)?\{([^}]*)\}/g)) {
-    const typeOnly = m[1] !== undefined;
-    for (const entry of m[2].split(",").map((s) => s.trim()).filter(Boolean)) {
+    const typeOnly = group(m, 1) !== "";
+    for (const entry of group(m, 2).split(",").map((s) => s.trim()).filter(Boolean)) {
       const names = clauseNames(entry);
-      if (names.length !== 1) continue;
+      const name = names[0];
+      if (names.length !== 1 || name === undefined) continue;
       const isType = typeOnly || /^type\s+/.test(entry);
       if (isType) {
-        types.add(names[0]);
-        values.delete(names[0]);
+        types.add(name);
+        values.delete(name);
       } else {
-        values.add(names[0]);
-        types.delete(names[0]);
+        values.add(name);
+        types.delete(name);
       }
     }
   }
@@ -156,16 +162,22 @@ function parseDts(source: string): DtsSurface {
   for (const m of code.matchAll(
     /\bexport\s+declare\s+(?:async\s+)?(?:function|class|const|let|var|enum|namespace)\s+([A-Za-z_$][\w$]*)/g
   )) {
-    values.add(m[1]);
-    types.delete(m[1]);
+    const name = group(m, 1);
+    if (name === "") continue;
+    values.add(name);
+    types.delete(name);
   }
   for (const m of code.matchAll(/\bexport\s+(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/g)) {
-    values.add(m[1]);
-    types.delete(m[1]);
+    const name = group(m, 1);
+    if (name === "") continue;
+    values.add(name);
+    types.delete(name);
   }
   for (const m of code.matchAll(/\bexport\s+(?:interface|type)\s+([A-Za-z_$][\w$]*)/g)) {
-    types.add(m[1]);
-    values.delete(m[1]);
+    const name = group(m, 1);
+    if (name === "") continue;
+    types.add(name);
+    values.delete(name);
   }
 
   return { values: [...values].sort(), types: [...types].sort() };
