@@ -1,25 +1,25 @@
 /**
  * ordito dashboard — the crossfiltering pickup map. Hand-rolled SVG, zero
- * deps: a stylized-but-structurally-true NYC base layer (hand-embedded
- * coastline tables, no runtime fetch) plus pickup density binned on a 40×40
+ * deps: a REAL-geometry NYC base layer plus pickup density binned on a 40×40
  * lon/lat grid (GEO_GRID in filters.js).
  *
- * The base layer draws the five borough masses so the silhouette reads as
- * NYC at a glance: Manhattan is a long thin NW–SE island (Hudson on its
- * west, East River + Upper New York Bay on its east/south); the Bronx hugs
- * the north bank of the Harlem River gap; Brooklyn is the wide flat-bottom
- * mass across from the Lower East Side; Queens is the big eastern landfall
- * with Jamaica Bay notched into its south shore and the Rockaways as a
- * thin peninsula jutting along it. All water between the masses is real
- * water — the polygons are disjoint and every channel/bay gap is wide
- * enough to read at this scale.
+ * The base layer's borough masses are real census cartographic boundaries
+ * (Census TIGERweb county geometry — NYC boroughs are counties), fetched and
+ * Douglas–Peucker-simplified ONCE at build time by scripts/simplify-base.mjs
+ * and committed as data/base-layer.js (~2400 points). Runtime is zero-dep
+ * and zero-fetch: this module only imports the committed geometry. Every
+ * coastline, river, bay and spit on screen is the real thing: Manhattan's
+ * west bank, the Harlem River gap, Jamaica Bay, the Rockaway spit, the
+ * Upper Bay shorelines.
  *
- * Presentation: land is near-black with a hairline lighter stroke; water is
- * the slightly bluer backdrop behind it (a full-viewBox rect), so the
- * rivers and bays READ as water. All base-layer styling is inline/attribute
- * based from this file (no external CSS dependence). Density cells stay
- * accent circles whose opacity scales with sqrt(filtered count / full count),
- * airport markers keep their warm accent.
+ * Presentation follows the dark reference standard: a textured water
+ * backdrop (slightly lighter than the panel, faint dot pattern), near-black
+ * land with hairline strokes, Central Park as a darker cutout inside
+ * Manhattan, muted borough labels, and a faint lat/lon graticule. All
+ * base-layer styling is inline/attribute based from this file (no external
+ * CSS dependence). Density cells stay accent circles whose opacity scales
+ * with sqrt(filtered count / full count), airport markers keep their warm
+ * accent — the data layer sits untouched on top of the base layer.
  *
  * Interactions (pointer events, same gesture discipline as charts.js):
  * - press-drag a rectangle → lon/lat bounding-box filter, committed live at
@@ -38,6 +38,7 @@
 
 import { effect, effectScope, html, signal } from "@orditojs/core";
 import { GEO_GRID, geoCellOf, describeFilter } from "./filters.js";
+import { BOROUGH_SHAPES } from "../data/base-layer.js";
 
 // ---------------------------------------------------------------------------
 // Projection: degrees → viewBox units, aspect-corrected with a cos(lat)
@@ -68,131 +69,28 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
-/** "lon,lat lon,lat …" polygon path from [lon, lat] pairs. */
-function pointsD(points) {
-  return points
-    .map(([lon, lat], i) => `${i === 0 ? "M" : "L"}${pxOf(lon).toFixed(1)},${pyOf(lat).toFixed(1)}`)
-    .join("") + "Z";
+/** One ring → closed SVG path from [lon, lat] pairs. */
+function ringD(ring) {
+  return (
+    ring
+      .map(([lon, lat], i) => `${i === 0 ? "M" : "L"}${pxOf(lon).toFixed(1)},${pyOf(lat).toFixed(1)}`)
+      .join("") + "Z"
+  );
+}
+
+/** Multi-ring shape → path (disjoint islands as subpaths). */
+function shapeD(shape) {
+  return shape.rings.map(ringD).join("");
 }
 
 // ---------------------------------------------------------------------------
-// Borough outlines (degrees, WGS84). Stylized at ~1–2km granularity — not
-// survey-grade — but every structural feature is real and disjoint, so the
-// silhouette reads as NYC:
-//
-//   Manhattan: the thin island, Battery (40.70,-74.01) to the Inwood tip
-//   (40.884,-73.914), ~21km long, tapering 0.8km → 2.5km wide.
-//   Bronx: mainland north of the East River; its SW bank runs parallel to
-//   Manhattan's NE bank across a ~600m Harlem River gap that stays visible
-//   all the way up to the tip.
-//   Brooklyn: wide mass SW of the East River with the flat south shore
-//   (Brighton → Coney Island) and the Hudson/Upper Bay on its west.
-//   Queens: the big eastern landfall; Astoria faces the Upper East Side
-//   across the widening East River, its south shore carries Jamaica Bay
-//   (narrowing toward its inlet at the SE), and the Rockaways are a thin
-//   ~1km peninsula south of the bay.
-//   Water gaps are ≥ ~5 viewBox px everywhere land approaches land, so the
-//   rivers and bays always render as water, never as merged blobs.
+// Borough geometry: BOROUGH_SHAPES is imported from data/base-layer.js —
+// real census county boundaries, build-time simplified (see the header and
+// scripts/simplify-base.mjs). Each shape is { id, name, rings: ring[] },
+// rings being [lon, lat] vertex loops; multi-ring shapes are disjoint islands.
+// id -1 (Staten Island) has no filter slot: it renders as shoreline only and
+// is skipped for click-toggling and highlight.
 // ---------------------------------------------------------------------------
-
-const BOROUGH_SHAPES = [
-  {
-    id: 0,
-    name: "Manhattan",
-    // Battery → Inwood tip → back down the east bank. West bank up the
-    // Hudson, thin rounded tip, east bank (Harlem River + East River) south.
-    points: [
-      [-74.016, 40.701], [-74.011, 40.713], [-74.009, 40.727], [-74.008, 40.742],
-      [-74.004, 40.755], [-73.995, 40.766], [-73.986, 40.778], [-73.976, 40.789],
-      [-73.968, 40.800], [-73.959, 40.812], [-73.952, 40.824], [-73.945, 40.836],
-      [-73.939, 40.848], [-73.934, 40.859], [-73.928, 40.870], [-73.921, 40.880],
-      [-73.914, 40.884], // the Inwood tip
-      [-73.918, 40.874], [-73.924, 40.862], [-73.929, 40.850], [-73.934, 40.838],
-      [-73.938, 40.826], [-73.941, 40.814], [-73.943, 40.802], [-73.948, 40.790],
-      [-73.953, 40.778], [-73.958, 40.766], [-73.963, 40.754], [-73.969, 40.742],
-      [-73.976, 40.730], [-73.982, 40.719], [-73.990, 40.711], [-73.998, 40.705],
-      [-74.005, 40.699], [-74.010, 40.698],
-    ],
-  },
-  {
-    id: 3,
-    name: "Bronx",
-    // SW tip at the East River head of the Harlem gap, then up the west
-    // bank parallel to Manhattan's east bank (the ~600m gap between them is
-    // the Harlem River), along the top of the box (Westchester beyond),
-    // down the Bronx River border with Queens, and west along the South
-    // Bronx waterfront.
-    points: [
-      [-73.935, 40.800], [-73.933, 40.813], [-73.929, 40.826], [-73.925, 40.838],
-      [-73.920, 40.850], [-73.915, 40.862], [-73.910, 40.874], [-73.907, 40.885],
-      [-73.906, 40.890], [-73.880, 40.890], [-73.872, 40.890],
-      [-73.867, 40.872], [-73.863, 40.858], [-73.860, 40.844], [-73.859, 40.830],
-      [-73.861, 40.816], [-73.865, 40.804],
-      [-73.868, 40.798], [-73.878, 40.793], [-73.890, 40.790], [-73.902, 40.789],
-      [-73.914, 40.792], [-73.926, 40.796],
-    ],
-  },
-  {
-    id: 1,
-    name: "Brooklyn",
-    // Greenpoint tip at the top, east border down (a broad creek/channel
-    // gap keeps it visually separate from Queens), the flat south shore
-    // westward past Brighton to Coney Island, then the Hudson/Upper Bay
-    // bank north back to the Brooklyn Bridge shoreline and Greenpoint.
-    points: [
-      [-73.963, 40.737], // Greenpoint tip
-      [-73.955, 40.724], [-73.945, 40.708], [-73.934, 40.692], [-73.924, 40.676],
-      [-73.913, 40.660], [-73.901, 40.644], [-73.889, 40.628], [-73.879, 40.612],
-      [-73.873, 40.598], [-73.880, 40.590], [-73.892, 40.586],
-      // south shore, westward:
-      [-73.910, 40.582], [-73.930, 40.578], [-73.950, 40.576], [-73.970, 40.574],
-      [-73.990, 40.574], [-74.008, 40.573], // Coney Island
-      // west bank northward (Lower / Upper New York Bay):
-      [-74.016, 40.577], [-74.028, 40.592], [-74.036, 40.608], [-74.043, 40.626],
-      [-74.045, 40.642], [-74.042, 40.656], [-74.036, 40.666], [-74.026, 40.673],
-      [-74.018, 40.679], // Red Hook
-      [-74.012, 40.688], [-74.005, 40.695], [-73.997, 40.701], [-73.986, 40.709],
-      [-73.978, 40.717], [-73.970, 40.726], [-73.964, 40.733],
-    ],
-  },
-  {
-    id: 2,
-    name: "Queens",
-    // The big eastern mainland: Astoria across from the Upper East Side,
-    // the Long Island Sound coast east (LGA sits just inland), the Nassau
-    // border straight down the right edge, then the Atlantic coast curving
-    // SW into Jamaica Bay — whose shore narrows toward the inlet at the SE —
-    // and the west border back up to Astoria with a visible creek gap from
-    // Brooklyn.
-    points: [
-      [-73.925, 40.766], // Astoria
-      [-73.905, 40.775], [-73.885, 40.780], [-73.865, 40.783], [-73.845, 40.788],
-      [-73.825, 40.782], [-73.805, 40.786], [-73.790, 40.780], [-73.772, 40.775],
-      [-73.758, 40.768], // Little Neck
-      [-73.742, 40.750], [-73.744, 40.710], [-73.748, 40.670], [-73.750, 40.645],
-      [-73.756, 40.628], [-73.762, 40.612], [-73.768, 40.600], // Atlantic coast
-      [-73.778, 40.592], // inlet corner of Jamaica Bay
-      [-73.792, 40.596], [-73.815, 40.603], [-73.832, 40.608], [-73.848, 40.613],
-      [-73.860, 40.618], [-73.872, 40.632], [-73.878, 40.648], // Howard Beach
-      [-73.886, 40.664], [-73.893, 40.680], [-73.899, 40.698], [-73.907, 40.714],
-      [-73.913, 40.730], [-73.919, 40.746],
-    ],
-  },
-  {
-    id: 2,
-    name: "Rockaways",
-    // The Rockaway peninsula: a thin ~1km sandbar along the south shore,
-    // south of Jamaica Bay, tip curving SE at the inlet. Same borough id —
-    // clicking it filters Queens.
-    points: [
-      [-73.888, 40.579],
-      [-73.862, 40.573], [-73.836, 40.571], [-73.812, 40.572], [-73.792, 40.575],
-      [-73.777, 40.579], // the tip
-      [-73.784, 40.583], [-73.800, 40.586], [-73.820, 40.587], [-73.842, 40.586],
-      [-73.862, 40.584], [-73.878, 40.581],
-    ],
-  },
-];
 
 /** Airport markers: point boroughs rendered as labeled dots. */
 const AIRPORT_MARKERS = [
@@ -201,26 +99,73 @@ const AIRPORT_MARKERS = [
 ];
 
 // Base-layer palette (inline-styled from here, never from external CSS):
-// near-black land on a clearly bluer water backdrop, hairline lighter
-// strokes so every shoreline reads — tuned so the silhouettes survive even
-// when the panel shrinks the map to thumbnail size; warm accent survives on
-// the markers.
+// near-black land on a slightly-lighter-than-panel water backdrop with a
+// faint dot texture, hairline strokes so every real shoreline reads; muted
+// slate labels and a faint graticule follow the dark professional reference;
+// warm accent survives on the markers.
 const LAND_FILL = "#05070d";
 const LAND_HOVER_FILL = "#12192a";
-const LAND_STROKE = "#5a6f96";
-const LAND_STROKE_W = 1;
+const LAND_STROKE = "#4e6693";          // coastal hairline: must survive 0.6×
+const LAND_STROKE_W = 1.75;             // viewBox units ≈ 1px rendered
 const LAND_ON_FILL = "#24344f";
-const WATER_FILL = "#182440";
+const WATER_FILL = "#17253f";           // clearly lighter than the near-black land
+const WATER_TEXTURE = "#3d5b8c";        // faint dot pattern over the water
+const PARK_FILL = "#0e2016";            // Central Park: dark green cutout inside Manhattan
+const PARK_STROKE = "#1f4030";
+const GRATICULE = "#8fa3c8";
+const LABEL_FILL = "#6f82a3";
 const ACCENT_CELL = "#7fb2d9";
 const MUTED_CELL = "#3c4c66";
 const WARM_MARKER = "#e8a04c";
 
-/** Ray-casting point-in-polygon test on [lon, lat] pairs. */
-function pointInPolygon(x, y, points) {
+/** Borough labels: small, muted, positioned over their mass (lon/lat/rot°). */
+const BOROUGH_LABELS = [
+  { text: "MANHATTAN", lon: -73.969, lat: 40.768, rot: -62 },
+  { text: "BROOKLYN", lon: -73.953, lat: 40.636, rot: 0 },
+  { text: "QUEENS", lon: -73.845, lat: 40.712, rot: 0 },
+  { text: "THE BRONX", lon: -73.866, lat: 40.847, rot: 0 },
+];
+
+/** Central Park: the cutout quad inside Manhattan (SW→SE→NE→NW corners). */
+const CENTRAL_PARK = [
+  [-73.9819, 40.7681], [-73.9737, 40.7645], [-73.9491, 40.7969], [-73.9583, 40.8006],
+];
+
+// The two narrow rivers. Census county boundaries follow the MID-CHANNEL of
+// the East/Harlem rivers, so both banks' polygons tile the water: without
+// treatment the rivers would render as land with a seam. At this scale
+// (≈0.6 px per 100 m) narrow rivers are cartographically drawn as channels
+// anyway, so each river is re-carved as a water-coloured stroke along its
+// real course, drawn over the land and under the data layer. Waypoints are
+// the rivers' actual centerlines (Upper Bay mouth → the Harlem confluence,
+// then up the Harlem to High Bridge).
+const RIVERS = [
+  {
+    name: "East River",
+    width: 3.6,
+    points: [
+      [-74.012, 40.697], [-73.993, 40.705], [-73.972, 40.713], [-73.960, 40.724],
+      [-73.952, 40.737], [-73.945, 40.750], [-73.941, 40.760], [-73.936, 40.772],
+      [-73.930, 40.785], [-73.924, 40.797], [-73.919, 40.810], [-73.915, 40.822],
+      [-73.912, 40.833], [-73.914, 40.842],
+    ],
+  },
+  {
+    name: "Harlem River",
+    width: 2.6,
+    points: [
+      [-73.914, 40.842], [-73.918, 40.850], [-73.920, 40.858], [-73.917, 40.866],
+      [-73.912, 40.874], [-73.907, 40.884], [-73.904, 40.890],
+    ],
+  },
+];
+
+/** Ray-casting point-in-ring test on [lon, lat] pairs (viewBox units). */
+function pointInRing(x, y, ring) {
   let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const [xi, yi] = points[i];
-    const [xj, yj] = points[j];
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
     const px = pxOf(xi);
     const py = pyOf(yi);
     const qx = pxOf(xj);
@@ -230,6 +175,12 @@ function pointInPolygon(x, y, points) {
     }
   }
   return inside;
+}
+
+/** Point-in-shape: inside any of its rings. */
+function pointInShape(x, y, shape) {
+  for (const ring of shape.rings) if (pointInRing(x, y, ring)) return true;
+  return false;
 }
 
 /** Movement below this (client px) counts as a click, not a drag. */
@@ -378,36 +329,123 @@ export function createGeoMap(opts) {
   mobileQ.addEventListener("change", fitSvg);
 
   // Water: a full-viewBox backdrop rect so every gap between the land
-  // masses reads as water (Hudson, East River, Upper Bay, Jamaica Bay).
+  // masses reads as water (Hudson, East River, Upper Bay, Jamaica Bay),
+  // plus a faint dot pattern over it — the subtle "water texture" of the
+  // reference. The defs/pattern live under a stable id; one instance only.
+  const defs = svgEl("defs");
+  const pattern = svgEl("pattern", {
+    id: "water-dots", width: 7, height: 7, patternUnits: "userSpaceOnUse",
+  });
+  pattern.appendChild(svgEl("circle", {
+    cx: 3.5, cy: 3.5, r: 0.5, fill: WATER_TEXTURE, "fill-opacity": 0.35,
+  }));
+  defs.appendChild(pattern);
+  svg.appendChild(defs);
   svg.appendChild(svgEl("rect", {
     x: 0, y: 0, width: W, height: H,
     fill: WATER_FILL, stroke: "none",
   }));
+  svg.appendChild(svgEl("rect", {
+    x: 0, y: 0, width: W, height: H,
+    fill: "url(#water-dots)", stroke: "none", "pointer-events": "none",
+  }));
+
+  // Faint graticule: two latitudes and two longitudes crossing the viewbox
+  // at low opacity — map chrome under the land, like the reference.
+  const gGraticule = svgEl("g", {
+    stroke: GRATICULE,
+    "stroke-opacity": 0.12,
+    "stroke-width": 0.8,
+    "pointer-events": "none",
+  });
+  for (const lat of [40.65, 40.85]) {
+    const y = pyOf(lat);
+    gGraticule.appendChild(svgEl("line", { x1: 0, y1: y.toFixed(1), x2: W, y2: y.toFixed(1) }));
+  }
+  for (const lon of [-73.95, -73.85]) {
+    const x = pxOf(lon);
+    gGraticule.appendChild(svgEl("line", { x1: x.toFixed(1), y1: 0, x2: x.toFixed(1), y2: H }));
+  }
+  svg.appendChild(gGraticule);
 
   // Borough outlines (near-black land, hairline stroke, click to toggle).
+  // Staten Island (id -1) is shoreline only: no cursor, no hover, no toggle.
   const gShapes = svgEl("g");
   svg.appendChild(gShapes);
   const boroughPaths = [];
   for (const shape of BOROUGH_SHAPES) {
+    const interactive = shape.id >= 0;
     const path = svgEl("path", {
-      d: pointsD(shape.points),
+      d: shapeD(shape),
       class: "map-borough",
       fill: LAND_FILL,
       stroke: LAND_STROKE,
       "stroke-width": LAND_STROKE_W,
       "stroke-linejoin": "round",
-      style: `cursor:pointer;fill:${LAND_FILL};stroke:${LAND_STROKE};stroke-width:${LAND_STROKE_W}`,
+      style: `cursor:${interactive ? "pointer" : "default"};fill:${LAND_FILL};stroke:${LAND_STROKE};stroke-width:${LAND_STROKE_W}`,
     });
     path.dataset.borough = String(shape.id);
-    path.addEventListener("pointerenter", () => {
-      if (path.dataset.on !== "1") path.style.fill = LAND_HOVER_FILL;
-    });
-    path.addEventListener("pointerleave", () => {
-      if (path.dataset.on !== "1") path.style.fill = LAND_FILL;
-    });
+    if (interactive) {
+      path.addEventListener("pointerenter", () => {
+        if (path.dataset.on !== "1") path.style.fill = LAND_HOVER_FILL;
+      });
+      path.addEventListener("pointerleave", () => {
+        if (path.dataset.on !== "1") path.style.fill = LAND_FILL;
+      });
+      boroughPaths.push(path);
+    }
     gShapes.appendChild(path);
-    boroughPaths.push(path);
   }
+
+  // The rivers: water-coloured channel strokes re-carved over the land so
+  // the East River and Harlem River READ as water at this scale (see the
+  // RIVERS note). Base layer — never intercepts pointers.
+  const gRivers = svgEl("g", {
+    fill: "none",
+    stroke: WATER_FILL,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "pointer-events": "none",
+  });
+  for (const river of RIVERS) {
+    const d = river.points
+      .map(([lon, lat], i) => `${i === 0 ? "M" : "L"}${pxOf(lon).toFixed(1)},${pyOf(lat).toFixed(1)}`)
+      .join("");
+    gRivers.appendChild(svgEl("path", { d, "stroke-width": river.width }));
+  }
+  svg.appendChild(gRivers);
+
+  // Central Park: a darker cutout inside Manhattan (the single most
+  // recognizable feature). Pure base layer — never intercepts pointers.
+  svg.appendChild(svgEl("path", {
+    d: ringD(CENTRAL_PARK),
+    class: "map-park",
+    fill: PARK_FILL,
+    stroke: PARK_STROKE,
+    "stroke-width": 0.8,
+    "pointer-events": "none",
+  }));
+
+  // Borough labels: small, muted, letter-spaced — base layer, above land
+  // and park, below the data layer; never intercepts pointers.
+  const gLabels = svgEl("g", {
+    fill: LABEL_FILL,
+    "font-family": "ui-monospace,SFMono-Regular,Menlo,monospace",
+    "font-size": 8,
+    "letter-spacing": "1.4",
+    "text-anchor": "middle",
+    "pointer-events": "none",
+  });
+  for (const l of BOROUGH_LABELS) {
+    const attrs = { x: pxOf(l.lon).toFixed(1), y: pyOf(l.lat).toFixed(1) };
+    if (l.rot) {
+      attrs.transform = `rotate(${l.rot} ${attrs.x} ${attrs.y})`;
+    }
+    const t = svgEl("text", attrs);
+    t.textContent = l.text;
+    gLabels.appendChild(t);
+  }
+  svg.appendChild(gLabels);
 
   // Density cells: one circle per non-empty grid cell (created once; only
   // opacity is reactive). Row 0 is the northern edge. Two layers, the same
@@ -647,10 +685,11 @@ export function createGeoMap(opts) {
   };
 
   // Click (no drag): a borough polygon or airport marker toggles its borough;
-  // anything else is ignored.
+  // anything else is ignored. Staten Island (id -1) is shoreline only.
   const clickShape = (pos) => {
     for (const shape of BOROUGH_SHAPES) {
-      if (pointInPolygon(pos.x, pos.y, shape.points)) {
+      if (shape.id < 0) continue;
+      if (pointInShape(pos.x, pos.y, shape)) {
         onToggleBorough(shape.id);
         return;
       }
