@@ -195,7 +195,7 @@ test("resource: swr window — reads outside it go stale and trigger one backgro
   assert.equal(calls, 2);
 });
 
-test("resource: a read woken inside the settle commit revalidates instead of sticking stale (regression)", async () => {
+test("resource: the read woken on the settle commit does not revalidate, and the entry never sticks stale (#123)", async () => {
   const d = deferred<string>();
   let fetches = 0;
   // A clock that advances 1ms per call while the settle commit is observed:
@@ -228,16 +228,121 @@ test("resource: a read woken inside the settle commit revalidates instead of sti
   d.resolve("landed");
   await tick();
 
-  // The read that expired during the commit must have kicked its background
-  // revalidation (a second fetch), which lands fresh: the entry must never
-  // stick at "stale" with no inflight fetch to revalidate it. (Before the
-  // fix, the guard skipped the refresh because the settled fetch still
-  // counted as inflight, and the entry stuck stale forever.)
-  assert.equal(fetches, 2);
-  assert.deepEqual(seen, ["pending", "stale", "fresh"]);
+  // The read of the settle pass must not fire a background refetch (#123):
+  // the pass the settle commit wakes re-reads data that just settled, so it
+  // answers with zero extra fetches. The entry stays fresh — it never sticks
+  // at "stale" with no inflight fetch to revalidate it (the pre-#123 guard
+  // bug), and the commit's wake never chains into a second fetch.
+  assert.equal(fetches, 1);
+  assert.deepEqual(seen, ["pending", "fresh"]);
   const settled = r.peek();
   assert.equal(settled.status, "fresh");
   assert.equal(settled.data, "landed");
+
+  // Any read after the settle pass still revalidates: the frozen clock sits
+  // far outside the swr=0 window, so a later read goes stale and fires one
+  // background refresh — the entry cannot stick stale un-revalidated.
+  const after = r();
+  assert.equal(after.status, "stale");
+  assert.equal(fetches, 2);
+  await tick();
+  const revalidated = r.peek();
+  assert.equal(revalidated.status, "fresh");
+  assert.equal(revalidated.data, "landed");
+});
+
+test("resource: default swr — one fetch, no settle-triggered refetch loop (#123)", async () => {
+  // A clock that advances 1ms per call: every read woken by a settle commit
+  // sees expired data. With the default swr of 0, each such read used to
+  // answer the settle with a background refetch whose own settle woke the
+  // effect again — an unbounded refetch loop. The settle pass must answer
+  // with zero extra fetches.
+  let ticks = 0;
+  const now = (): number => 1000 + ++ticks;
+  let calls = 0;
+  const r = resource(
+    async () => {
+      calls += 1;
+      return calls;
+    },
+    { key: "settle-no-refetch", now },
+  );
+  const seen: string[] = [];
+  effect(() => {
+    seen.push(r().status);
+  });
+
+  await tick();
+  await tick();
+  assert.equal(calls, 1);
+  assert.deepEqual(seen, ["pending", "fresh"]);
+
+  // Reads after the settle pass still revalidate per the swr window.
+  const state = r();
+  assert.equal(state.status, "stale");
+  await tick();
+  assert.equal(calls, 2);
+  assert.equal(r.peek().status, "fresh");
+});
+
+test("resource: explicit invalidation still forces revalidation with default swr (#123)", async () => {
+  let calls = 0;
+  const r = resource(
+    async () => {
+      calls += 1;
+      return calls;
+    },
+    { key: "invalidate-after-settle" },
+  );
+  const seen: number[] = [];
+  effect(() => {
+    seen.push(r().data ?? 0);
+  });
+  await tick();
+  assert.equal(calls, 1);
+  assert.deepEqual(seen, [0, 1]);
+
+  // invalidateResource() bypasses the tracked read path: it marks stale and
+  // revalidates immediately, regardless of the settle-pass suppression.
+  invalidateResource(r.key);
+  await tick();
+  assert.equal(calls, 2);
+  assert.deepEqual(seen, [0, 1, 1, 2]);
+  assert.equal(r.peek().status, "fresh");
+});
+
+test("resource: nonzero swr is unchanged by settle-pass suppression", async () => {
+  let ticks = 0;
+  // Every clock call burns 10ms of a 50ms window: reads inside the settle
+  // pass stay inside the window, exactly as before #123.
+  const now = (): number => 1000 + 10 * ++ticks;
+  let calls = 0;
+  const r = resource(
+    async () => {
+      calls += 1;
+      return calls;
+    },
+    { key: "swr-unchanged", swr: 50, now },
+  );
+  const seen: string[] = [];
+  effect(() => {
+    seen.push(r().status);
+  });
+  await tick();
+  assert.equal(calls, 1);
+  assert.deepEqual(seen, ["pending", "fresh"]);
+
+  // Inside the window: fresh, no revalidation. Outside it: stale + one
+  // background refresh; the refresh's settle pass stays quiet too.
+  const inside = r();
+  assert.equal(inside.status, "fresh");
+  assert.equal(calls, 1);
+  // Burn past the 50ms window (each r() call moves the clock 10ms).
+  for (let i = 0; i < 6; i += 1) r();
+  assert.equal(calls, 2);
+  await tick();
+  assert.equal(r.peek().status, "fresh");
+  assert.equal(calls, 2);
 });
 
 test("resource: initialData seeds the entry as fresh", async () => {

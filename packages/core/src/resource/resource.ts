@@ -70,19 +70,20 @@ export interface ResourceOptions<T = unknown> {
    * marks the data "stale" and fires one background refresh per window.
    * Default 0.
    *
-   * CAREFUL with `swr: 0` + optimistic writes: the default zero-length
-   * window means cached data is stale the moment it settles, so every
-   * tracked read fires a background refetch. A refetch that resolves after
-   * an optimistic write (`mutation({ optimistic })`, `updateResource`)
-   * overwrites it — last-writer semantics — which reads as "my optimistic
-   * update randomly reverts". While a mutation's optimistic write is live
-   * its own invalidations and swr-window reads hold the refetch (it fires
-   * when the run settles); opt out per mutation with
-   * `mutation({ holdRevalidation: false })`. Standalone `updateResource`
-   * writes are never protected: they are not transactions. For keys that
-   * accept optimistic writes, prefer a nonzero window sized to the server's
-   * settle time — e.g. a chat page streaming message deltas over a
-   * connection while optimistic appends land client-side pins a 30s window
+   * With `swr: 0` a read that wakes on a fetch's own settle commit is
+   * suppressed (#123): it re-reads data that just settled and answers with
+   * no refetch. Any LATER tracked read is still expired by the zero-length
+   * window and fires a background refetch — and with optimistic writes
+   * (`mutation({ optimistic })`, `updateResource`) be CAREFUL: a refetch that
+   * resolves after an optimistic write overwrites it — last-writer
+   * semantics — which reads as "my optimistic update randomly reverts". While
+   * a mutation's optimistic write is live its own invalidations and
+   * swr-window reads hold the refetch (it fires when the run settles); opt
+   * out per mutation with `mutation({ holdRevalidation: false })`. Standalone
+   * `updateResource` writes are never protected: they are not transactions.
+   * For keys that accept optimistic writes, prefer a nonzero window sized to
+   * the server's settle time — e.g. a chat page streaming message deltas over
+   * a connection while optimistic appends land client-side pins a 30s window
    * so background revalidation never races the stream.
    */
   swr?: number;
@@ -106,6 +107,19 @@ export function resource<T>(
   const clock = options.now ?? Date.now;
   const key = options.key ?? `resource:${++nextId}`;
   const seeded = options.initialData !== undefined;
+  // Settle-pass read suppression (#123): a tracked read that wakes on the
+  // fetch's own settle commit — the same effect pass — is a re-read of data
+  // that just settled. With the default swr: 0 such a read is expired by
+  // definition, and revalidating from inside the commit wakes the same pass
+  // again: every fetch is answered by a background refetch (and, because the
+  // stale mark commits too, the wake can cascade into an unbounded loop).
+  // While the flag is up, reads return the settled state untouched — no
+  // stale mark, no refetch. It closes on the microtask right after the
+  // commit's scheduler flush, so ANY later read revalidates per the swr
+  // window as before; refresh() and invalidateResource() bypass read()
+  // entirely and are unaffected. Scoped to swr: 0 — a nonzero window is
+  // unchanged.
+  let settleQuiet = false;
   const entry: CacheEntry<T> = getEntry<T>(key, seeded
     ? { status: "fresh", data: options.initialData, error: undefined, updatedAt: clock() }
     : { status: "pending", data: undefined, error: undefined, updatedAt: 0 });
@@ -135,11 +149,20 @@ export function resource<T>(
           entry.inflight = undefined;
           entry.controller = undefined;
           entry.forced = false;
+          // Flag before the commit so reads made inside it (a computed's
+          // eager refresh runs the resource's read synchronously during
+          // stateSignal.set) stay suppressed; the clearing microtask is
+          // queued after it, so the flush of the commit's own listeners —
+          // the effect pass the settle wakes — runs while still flagged.
+          settleQuiet = true;
           entry.stateSignal.set({
             status: "fresh",
             data,
             error: undefined,
             updatedAt: entry.updatedAt,
+          });
+          queueMicrotask(() => {
+            settleQuiet = false;
           });
         }
       } catch (error) {
@@ -174,6 +197,9 @@ export function resource<T>(
       if (entry.inflight === undefined) startFetch(false);
       return state;
     }
+    // The settle pass (#123): a read woken by the fetch's own settle commit
+    // does not revalidate — return the just-settled state untouched.
+    if (settleQuiet && swr === 0) return state;
     // SWR window passed: mark stale (once) and revalidate in the background.
     // While a live optimistic write holds the entry, the stale mark stands
     // but the refetch is suppressed: the pending revalidation is recorded and
