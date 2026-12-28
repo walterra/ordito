@@ -52,7 +52,7 @@ test("mutation-aware: swr:0 read during a live optimistic write neither refetche
 
   // The mutation run starts; the optimistic hook writes the key.
   const gate = deferred<string>();
-  const m = mutation(() => gate.promise, {
+  const m = mutation<void, string>(() => gate.promise, {
     optimistic: (_input, ctx) => ctx.update("hold-read", () => "optimistic"),
   });
   const running = m.run();
@@ -102,7 +102,7 @@ test("mutation-aware: a fetch inflight when the optimistic write lands is neutra
   // The optimistic write lands: the inflight refetch is aborted and its
   // late settle is discarded.
   const gate = deferred<string>();
-  const m = mutation(() => gate.promise, {
+  const m = mutation<void, string>(() => gate.promise, {
     optimistic: (_input, ctx) => ctx.update("hold-inflight", () => "optimistic"),
   });
   const running = m.run();
@@ -162,7 +162,7 @@ test("mutation-aware: invalidation while the write is live marks stale without r
   await tick();
 
   const gate = deferred<string>();
-  const m = mutation(() => gate.promise, {
+  const m = mutation<void, string>(() => gate.promise, {
     optimistic: (_input, ctx) => ctx.update("hold-invalidate", () => "optimistic"),
     invalidates: [r],
   });
@@ -202,7 +202,7 @@ test("mutation-aware: holdRevalidation: false opts out — reads refetch immedia
   await tick();
 
   const gate = deferred<string>();
-  const m = mutation(
+  const m = mutation<void, string>(
     () => gate.promise,
     {
       holdRevalidation: false,
