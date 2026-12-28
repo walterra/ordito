@@ -431,3 +431,88 @@ test("dispose() tears the window effect and every surviving item down", () => {
   assert.equal(live.size, 0, "no effect survived the disposal");
   assert.deepEqual(env.children(), kids, "the DOM was left untouched");
 });
+test("a windowed source whose indexes shift under the window re-renders moved rows instead of keeping stale nodes", () => {
+  const env = setup();
+  const viewport = makeViewport(300);
+
+  // Browser repro (dashboard trips table): a windowed source keyed by a
+  // stable row id, each row pinning its absolutely-positioned `top` to the
+  // item's index in the filtered set. When a filter changes, ids survive but
+  // indexes shift — a node kept by key alone would carry the old `top` and
+  // overlap another row.
+  const filtered = signal(
+    Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, index: i })),
+  );
+  const source: WindowedSource<{ id: string; index: number }> = {
+    count: () => filtered().length, // tracked: a filter change re-windows
+    slice: (start: number, end: number) => filtered().slice(start, end),
+  };
+  const result = virtualKeyed(source, { key: (r) => r.id, viewport }, (r) =>
+    html`<div class="row" style=${`top: ${r.index * 10}px`}>${r.id}</div>`,
+  );
+  mount(result, env.host);
+
+  const before = env.children();
+  const untouched = [before[0], before[1]] as HTMLDivElement[]; // r0, r1 — ahead of the shift point
+  const shiftedNode = before[3]; // r3's node: moved from index 3 to 2 below
+
+  batch(() => {
+    // The filter drops the 3rd row and renumbers — what the demo's
+    // filteredIndices + slice do after a brush.
+    filtered.set(
+      filtered()
+        .filter((r) => r.id !== "r2")
+        .map((r, i) => ({ id: r.id, index: i })),
+    );
+  });
+
+  const after = env.children() as HTMLDivElement[];
+  const tops = after.map((el) => el.style.top);
+  assert.equal(
+    new Set(tops).size,
+    tops.length,
+    "no two rows share a top (the overlap bug)",
+  );
+  for (const [pos, el] of after.entries()) {
+    assert.equal(
+      el!.style.top,
+      `${pos * 10}px`,
+      `the row at DOM position ${pos} carries its own index's top`,
+    );
+  }
+  assert.equal(after[0], untouched[0], "rows ahead of the shift point keep their nodes");
+  assert.equal(after[1], untouched[1], "rows ahead of the shift point keep their nodes");
+  assert.ok(after[2] !== shiftedNode, "the shifted row was re-rendered, not kept stale");
+});
+
+test("a keyed item that moves to a new index in a plain array source is re-rendered", () => {
+  const env = setup();
+  const viewport = makeViewport(600);
+  const rows = signal([
+    { id: "a", index: 0 },
+    { id: "b", index: 1 },
+    { id: "c", index: 2 },
+    { id: "d", index: 3 },
+  ]);
+  const result = virtualKeyed(rows, { key: (r) => r.id, viewport }, (r) =>
+    html`<div style=${`top: ${r.index * 10}px`}>${r.id}</div>`,
+  );
+  mount(result, env.host);
+  const before = env.children();
+
+  // b leaves the set: c and d shift down one index each.
+  batch(() =>
+    rows.set([
+      { id: "a", index: 0 },
+      { id: "c", index: 1 },
+      { id: "d", index: 2 },
+    ]),
+  );
+
+  const after = env.children() as HTMLDivElement[];
+  assert.equal(after[0], before[0], "a kept its index and its node");
+  assert.notEqual(after[1], before[2], "c moved from index 2 to 1: re-rendered");
+  assert.equal(after.map((el) => el.textContent).join(""), "acd");
+  assert.equal(after[1]!.style.top, "10px");
+  assert.equal(after[2]!.style.top, "20px");
+});

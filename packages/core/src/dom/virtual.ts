@@ -7,7 +7,10 @@
  * keep their exact DOM nodes (a window shift never recreates items that stay
  * visible — focus and input state survive inside the band), and items
  * scrolled out of the window have their templates DISPOSED. Scrolling back
- * re-renders them.
+ * re-renders them. An item that survives a SOURCE mutation but lands on a
+ * different index (a filter that renumbers the set) is the exception: its
+ * nodes were built against the old index, so it is re-rendered rather than
+ * kept stale.
  *
  * Scroll and resize are ordinary reactive inputs: the {@link Viewport} is an
  * injectable measurement object whose `scrollTop` and `height` are signals,
@@ -101,10 +104,17 @@ export type VirtualSource<T> =
 /** A live windowed item: its adopted nodes plus the template that made them. */
 interface Entry {
   /** Adopted top-level nodes, moved (never recreated) across reconciles. */
-  readonly nodes: readonly Node[];
-  readonly template: TemplateResult;
+  nodes: Node[];
+  template: TemplateResult;
   /** Position within the current window (== source index - window start). */
   ordinal: number;
+  /**
+   * The item's absolute source index when its nodes were (re)rendered.
+   * A template may legitimately render the index itself (absolute row
+   * positioning, per-row labels), so an entry whose source index changed
+   * under a source mutation cannot keep its old nodes.
+   */
+  index: number;
 }
 
 /** A Signal/Computed: a zero-arg function carrying an untracked `peek`. */
@@ -253,14 +263,21 @@ export function virtualKeyed<T>(
       };
 
       /**
-       * Reconcile the window: create/reuse entries by key, evict and dispose
-       * departed items, and place nodes. Because a window is a contiguous
-       * slice, a scroll shift keeps survivors in relative order: surviving
-       * nodes are then never touched (identity and focus survive for free)
-       * and only the band's edges insert. When the source reordered the
-       * survivors (fall back to keyed-style full moves).
+       * Reconcile the window: create/reuse entries by key, re-render entries
+       * whose source index moved, evict and dispose departed items, and
+       * place nodes. Because a window is a contiguous slice, a scroll shift
+       * keeps survivors in relative order: surviving nodes are then never
+       * touched (identity and focus survive for free) and only the band's
+       * edges insert. When the source reordered the survivors (fall back to
+       * keyed-style full moves). An item that survives a SOURCE mutation but
+       * lands on a different index (a filter that drops rows above it,
+       * renumbering the set) is re-rendered: its nodes were built against
+       * the old index and must not be kept as-is.
        */
-      const reconcile = (windowItems: readonly T[]): void => {
+      const reconcile = (
+        windowItems: readonly T[],
+        windowStart: number,
+      ): void => {
         // Validate keys first: duplicates within one window are a bug.
         const seen = new Set<string | number>();
         for (const item of windowItems) {
@@ -273,16 +290,38 @@ export function virtualKeyed<T>(
 
         const oldKeys = new Set(entries.keys());
 
-        // Resolve each item: reuse its entry, or create and adopt nodes.
+        // Resolve each item: reuse its entry, re-render it if its source
+        // index moved, or create and adopt nodes.
         const next = new Map<string | number, Entry>();
+        // Keys re-rendered in this pass: their old nodes are gone, so they
+        // are placed like brand-new items below.
+        const moved = new Set<string | number>();
         let ordinal = 0;
         for (const item of windowItems) {
           const k = options.key(item);
+          const sourceIndex = windowStart + ordinal;
           let entry = entries.get(k);
           if (entry === undefined) {
             const template = render(item);
-            entry = { nodes: [...template.fragment.childNodes], template, ordinal: 0 };
+            entry = {
+              nodes: [...template.fragment.childNodes],
+              template,
+              ordinal: 0,
+              index: sourceIndex,
+            };
             entries.set(k, entry);
+          } else if (entry.index !== sourceIndex) {
+            // The item survived the source mutation but now lives at a
+            // different index. Its nodes were built against the old index
+            // (absolute position, index-derived content), so they are stale:
+            // detach them, dispose the template, and render fresh.
+            for (const node of entry.nodes) node.parentNode?.removeChild(node);
+            entry.template.dispose();
+            const template = render(item);
+            entry.nodes = [...template.fragment.childNodes];
+            entry.template = template;
+            entry.index = sourceIndex;
+            moved.add(k);
           }
           entry.ordinal = ordinal;
           next.set(k, entry);
@@ -335,7 +374,9 @@ export function virtualKeyed<T>(
         if (survivorsInOrder) {
           let insideBand = false;
           for (const [k, entry] of next) {
-            if (oldKeys.has(k)) continue; // a survivor, already in place
+            // A survivor already in place — unless it was re-rendered this
+            // pass, whose fresh nodes are NOT in the parent yet.
+            if (oldKeys.has(k) && !moved.has(k)) continue;
             if (
               entry.ordinal > firstSurvivorOrdinal &&
               entry.ordinal < lastSurvivorOrdinal
@@ -373,7 +414,7 @@ export function virtualKeyed<T>(
           try {
             const total = Math.max(0, source.count());
             const { start, end } = computeRange(total, [], top, height);
-            reconcile(start < end ? source.slice(start, end) : []);
+            reconcile(start < end ? source.slice(start, end) : [], start);
           } catch (error) {
             // A failed reconcile (e.g. duplicate keys) must not leave a
             // half-disposed list watching signals that will never recover.
@@ -396,7 +437,7 @@ export function virtualKeyed<T>(
           }
           try {
             const { start, end } = computeRange(items.length, items, top, height);
-            reconcile(start < end ? items.slice(start, end) : []);
+            reconcile(start < end ? items.slice(start, end) : [], start);
           } catch (error) {
             scope.dispose();
             throw error;
