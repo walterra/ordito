@@ -6,7 +6,7 @@
 npm install --save-dev @orditojs/testing @orditojs/core @testing-library/dom jsdom
 ```
 
-(`@orditojs/testing` depends on `@orditojs/core` and `@testing-library/dom` at runtime; you supply jsdom — or any DOM — yourself, exactly as with `@orditojs/core/testing`.)
+(`@orditojs/testing` peer-depends on `@orditojs/core` — one shared kernel instance — and depends on `@testing-library/dom` at runtime; you supply jsdom — or any DOM — yourself, exactly as with `@orditojs/core/testing`.)
 
 ## Usage
 
@@ -100,3 +100,17 @@ view.dispose();
 ## License
 
 MIT
+
+## Single core instance — `@orditojs/core` is a peer dependency
+
+`@orditojs/testing` declares `@orditojs/core` as a **peer dependency** (`>=0.9.0 <0.11.0`): your app pins one core version and this package uses that exact instance. The kernel identity is load-bearing — signals and effects only interact within ONE module instance — so a second core copy fails silently: effects registered here never retrigger your app's signals.
+
+If your package manager resolves a second copy anyway (e.g. after your app bumps core past the range), dedupe with an override and re-test:
+
+```yaml
+# pnpm-workspace.yaml
+overrides:
+  '@orditojs/core': '<the version your app pins>'
+```
+
+A runtime guard in core `console.warn`s once when a duplicate instance is detected. Range rationale: the monorepo README's "Single core instance" section (CI tests companions against the workspace core, currently 0.10.x).

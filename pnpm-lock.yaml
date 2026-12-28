@@ -19,11 +19,10 @@ importers:
         version: 0.7.0
 
   packages/arrow:
-    dependencies:
+    devDependencies:
       '@orditojs/core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -47,11 +46,10 @@ importers:
         version: 5.9.3
 
   packages/icons:
-    dependencies:
+    devDependencies:
       '@orditojs/core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -64,9 +62,6 @@ importers:
 
   packages/markdown:
     dependencies:
-      '@orditojs/core':
-        specifier: workspace:^
-        version: link:../core
       rehype-sanitize:
         specifier: ^6.0.0
         version: 6.0.0
@@ -86,6 +81,9 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5
     devDependencies:
+      '@orditojs/core':
+        specifier: workspace:^
+        version: link:../core
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -98,13 +96,13 @@ importers:
 
   packages/testing:
     dependencies:
-      '@orditojs/core':
-        specifier: workspace:^
-        version: link:../core
       '@testing-library/dom':
         specifier: ^10.4.0
         version: 10.4.2
     devDependencies:
+      '@orditojs/core':
+        specifier: workspace:^
+        version: link:../core
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -116,11 +114,10 @@ importers:
         version: 5.9.3
 
   packages/ui-components:
-    dependencies:
+    devDependencies:
       '@orditojs/core':
         specifier: workspace:^
         version: link:../core
-    devDependencies:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5

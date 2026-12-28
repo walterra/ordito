@@ -7,6 +7,10 @@
  * subscribers; effects re-run on the scheduler, batched.
  */
 
+// Instance identity guard (#103): pulls the dual-copy detection in at the
+// kernel's base module, so every entry point of the package evaluates it.
+import "./identity.ts";
+
 /** A node that notifies subscribers when its value may have changed. */
 export interface Versioned {
   /** Monotonic counter, bumped on every committed change. */
