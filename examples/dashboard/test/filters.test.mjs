@@ -23,12 +23,15 @@ import {
 import {
   EMPTY_FILTERS,
   FARE_BINS,
+  GEO_GRID,
   HOURS,
   CELL_COUNT,
   makeRange,
   rangeBin,
   binOf,
   binCounts,
+  geoCellOf,
+  geoBinCounts,
   filteredIndices,
   stats,
   describeFilter,
@@ -434,4 +437,87 @@ test("rush hour skews Manhattan pickups toward Midtown / Downtown", () => {
   const offShare = offCore / off;
   assert.ok(rushShare > offShare + 0.05,
     `rush share ${(rushShare * 100).toFixed(1)}% should clearly beat off-peak ${(offShare * 100).toFixed(1)}%`);
+});
+
+// ---------------------------------------------------------------------------
+// Geo dimension: grid binning, box filter semantics, chip summarization.
+// ---------------------------------------------------------------------------
+
+test("geoCellOf bins corners, edges and out-of-box points", () => {
+  // NW corner cell (row 0, col 0) and SE corner cell (ny-1, nx-1).
+  assert.equal(geoCellOf(GEO_GRID.lat1, GEO_GRID.lon0), 0);
+  assert.equal(
+    geoCellOf(GEO_GRID.lat0, GEO_GRID.lon1),
+    GEO_GRID.nx * GEO_GRID.ny - 1,
+  );
+  // A point just inside the northern edge is still row 0; just outside is -1.
+  const colAt739 = Math.floor(((-73.9 - GEO_GRID.lon0) / (GEO_GRID.lon1 - GEO_GRID.lon0)) * GEO_GRID.nx);
+  assert.equal(geoCellOf(GEO_GRID.lat1 - 1e-6, -73.9), colAt739); // row 0, col(colAt739)
+  assert.equal(geoCellOf(GEO_GRID.lat1 + 1e-6, -73.9), -1);
+  assert.equal(geoCellOf(GEO_GRID.lat0 - 1e-6, -73.9), -1);
+  assert.equal(geoCellOf(40.7, GEO_GRID.lon0 - 1e-6), -1);
+  assert.equal(geoCellOf(NaN, -73.9), -1);
+  // Hand-checkable midpoint: lon/lat exactly at the box center falls in the
+  // center cell of the 40×40 grid.
+  const midCol = GEO_GRID.nx / 2;
+  const midRow = GEO_GRID.ny / 2;
+  const midLon = (GEO_GRID.lon0 + GEO_GRID.lon1) / 2 + (GEO_GRID.lon1 - GEO_GRID.lon0) / GEO_GRID.nx / 2;
+  const midLat = (GEO_GRID.lat0 + GEO_GRID.lat1) / 2 - (GEO_GRID.lat1 - GEO_GRID.lat0) / GEO_GRID.ny / 2;
+  assert.equal(geoCellOf(midLat, midLon), midRow * GEO_GRID.nx + midCol);
+});
+
+test("geoBinCounts: sums to the table, matches manual counting on a subset", () => {
+  const counts = geoBinCounts(cols, null);
+  assert.equal(counts.length, GEO_GRID.nx * GEO_GRID.ny);
+  assert.equal(counts.reduce((a, b) => a + b, 0), N, "every pickup lands in the grid");
+
+  // Subset: manual per-row counting over a spread sample must match.
+  const idx = new Uint32Array(20_000);
+  for (let k = 0; k < idx.length; k++) idx[k] = k * 9;
+  const sub = geoBinCounts(cols, idx);
+  const manual = new Int32Array(sub.length);
+  for (const i of idx) {
+    const lat = cols.lat[i];
+    const lon = cols.lon[i];
+    const col = Math.min(GEO_GRID.nx - 1, Math.floor(((lon - GEO_GRID.lon0) / (GEO_GRID.lon1 - GEO_GRID.lon0)) * GEO_GRID.nx));
+    const row = Math.min(GEO_GRID.ny - 1, Math.floor(((GEO_GRID.lat1 - lat) / (GEO_GRID.lat1 - GEO_GRID.lat0)) * GEO_GRID.ny));
+    manual[row * GEO_GRID.nx + col]++;
+  }
+  assert.deepEqual([...sub], [...manual]);
+});
+
+test("geo box filter: inclusive bounds, intersection, crossfilter exclude", () => {
+  // A box over central Manhattan.
+  const box = [40.74, 40.78, -74.0, -73.95];
+  const geoOnly = filteredIndices(cols, { ...EMPTY_FILTERS, geo: box }, range);
+  assert.ok(geoOnly.length > 0 && geoOnly.length < N);
+  for (const i of geoOnly) {
+    assert.ok(
+      cols.lat[i] >= box[0] && cols.lat[i] <= box[1] &&
+      cols.lon[i] >= box[2] && cols.lon[i] <= box[3],
+      `row ${i} inside the brushed box`,
+    );
+  }
+  // AND narrows: borough ∩ geo keeps only survivors of both sets.
+  const both = filteredIndices(cols, { ...EMPTY_FILTERS, geo: box, borough: [0] }, range);
+  assert.ok(both.length <= geoOnly.length);
+  const geoSet = new Set(geoOnly);
+  for (const i of both) assert.ok(geoSet.has(i), `row ${i} in geo set too`);
+  // Crossfilter exclude: the map's own density ignores the geo filter …
+  const forMap = filteredIndices(cols, { ...EMPTY_FILTERS, geo: box }, range, "geo");
+  assert.equal(forMap.length, N, "geo excludes nothing from its own chart");
+  // … while other dimensions still apply it.
+  const forFare = filteredIndices(cols, { ...EMPTY_FILTERS, geo: box }, range, "fare");
+  for (const i of forFare) {
+    assert.ok(cols.lat[i] >= box[0] && cols.lat[i] <= box[1]);
+  }
+});
+
+test("describeFilter renders the geo box as lat/lon ranges", () => {
+  const text = describeFilter("geo", [40.7, 40.78, -74.01, -73.95], null);
+  assert.match(text, /40\.70–40\.78 lat, -74\.01–-73\.95 lon/);
+  // Tight boxes switch to three decimals.
+  const tight = describeFilter("geo", [40.752, 40.761, -73.988, -73.981], null);
+  assert.match(tight, /40\.752–40\.761 lat, -73\.988–-73\.981 lon/);
+  assert.equal(describeFilter("geo", null, null), null);
 });

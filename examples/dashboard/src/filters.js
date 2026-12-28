@@ -14,6 +14,8 @@
  * - `hour`:    null or [loBin, hiBin] inclusive histogram range (bins 0..23)
  * - `borough`: null or an array of selected borough ids
  * - `cell`:    null or an array of selected weekday×hour cells (wd * 24 + h)
+ * - `geo`:     null or [minLat, maxLat, minLon, maxLon] pickup bounding box
+ *              (brushed rectangle on the map)
  *
  * A row passes a dimension when that dimension's filter is null or the row's
  * value for the dimension is selected. Filters combine with AND
@@ -50,10 +52,26 @@ export const EMPTY_FILTERS = Object.freeze({
   hour: null,
   borough: null,
   cell: null,
+  geo: null,
 });
 
 /** Chart dimensions that carry a filter slot. */
-export const DIMENSIONS = ["fare", "hour", "borough", "cell"];
+export const DIMENSIONS = ["fare", "hour", "borough", "cell", "geo"];
+
+/**
+ * Fixed lon/lat grid for the map's density binning: a 40×40 box covering the
+ * five boroughs plus the JFK/LGA corridors. The box is a constant (not
+ * data-derived) so full and filtered density always share geometry, and it
+ * comfortably contains every generated pickup.
+ */
+export const GEO_GRID = Object.freeze({
+  lon0: -74.05,
+  lon1: -73.73,
+  lat0: 40.565,
+  lat1: 40.89,
+  nx: 40,
+  ny: 40,
+});
 
 /**
  * Number of histogram bins per continuous dimension. Fixed so full and
@@ -129,6 +147,8 @@ export function filteredIndices(cols, filters, range, exclude = null) {
   const n = cols.fare.length;
   const out = new Uint32Array(n);
   const { hour, weekday, borough, fare } = cols;
+  // The geo box needs pickup coordinates; datasets without them simply skip.
+  const hasGeo = cols.lat !== undefined && cols.lon !== undefined;
 
   const fareF = filters.fare;
   const applyFare = fareF !== null && exclude !== "fare";
@@ -144,6 +164,8 @@ export function filteredIndices(cols, filters, range, exclude = null) {
   const applyCell = cellF !== null && exclude !== "cell";
   const cellSet = applyCell ? new Uint8Array(CELL_COUNT) : null;
   if (applyCell) for (const c of cellF) cellSet[c] = 1;
+  const geoF = filters.geo;
+  const applyGeo = hasGeo && geoF !== null && exclude !== "geo";
 
   let w = 0;
   for (let i = 0; i < n; i++) {
@@ -157,9 +179,54 @@ export function filteredIndices(cols, filters, range, exclude = null) {
     }
     if (applyBor && !borSet[borough[i]]) continue;
     if (applyCell && !cellSet[weekday[i] * HOURS + hour[i]]) continue;
+    if (applyGeo) {
+      const la = cols.lat[i];
+      const lo = cols.lon[i];
+      if (la < geoF[0] || la > geoF[1] || lo < geoF[2] || lo > geoF[3]) continue;
+    }
     out[w++] = i;
   }
   return w === n ? out : out.subarray(0, w);
+}
+
+/**
+ * Grid cell index of a pickup coordinate under {@link GEO_GRID}, or -1 when
+ * the point is outside the box. Row 0 is the northern edge (latitude counts
+ * down); column 0 is the western edge.
+ */
+export function geoCellOf(lat, lon, grid = GEO_GRID) {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < grid.lat0 || lat > grid.lat1 ||
+    lon < grid.lon0 || lon > grid.lon1
+  ) {
+    return -1;
+  }
+  const col = Math.min(
+    grid.nx - 1,
+    Math.floor(((lon - grid.lon0) / (grid.lon1 - grid.lon0)) * grid.nx),
+  );
+  const row = Math.min(
+    grid.ny - 1,
+    Math.floor(((grid.lat1 - lat) / (grid.lat1 - grid.lat0)) * grid.ny),
+  );
+  return row * grid.nx + col;
+}
+
+/**
+ * Grid density counts for the map: one Int32Array[ny * nx] of pickup counts
+ * over `indices` (or the whole table when indices is null). One pass.
+ */
+export function geoBinCounts(cols, indices, grid = GEO_GRID) {
+  const out = new Int32Array(grid.nx * grid.ny);
+  const n = indices === null ? cols.fare.length : indices.length;
+  for (let k = 0; k < n; k++) {
+    const i = indices === null ? k : indices[k];
+    const c = geoCellOf(cols.lat[i], cols.lon[i], grid);
+    if (c >= 0) out[c]++;
+  }
+  return out;
 }
 
 /**
@@ -232,6 +299,12 @@ export function describeFilter(dim, value, range) {
     case "cell": {
       const fmt = (c) => `${WEEKDAYS[Math.floor(c / HOURS)]} ${String(c % HOURS).padStart(2, "0")}:00`;
       return summarize(value.map(fmt));
+    }
+    case "geo": {
+      // [minLat, maxLat, minLon, maxLon] — precision follows the span so a
+      // tight brush still shows its extent.
+      const dec = (span) => (span < 0.05 ? 3 : 2);
+      return `${value[0].toFixed(dec(value[1] - value[0]))}–${value[1].toFixed(dec(value[1] - value[0]))} lat, ${value[2].toFixed(dec(value[3] - value[2]))}–${value[3].toFixed(dec(value[3] - value[2]))} lon`;
     }
     default:
       return null;

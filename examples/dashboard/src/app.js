@@ -30,9 +30,11 @@ import {
   EMPTY_FILTERS,
   DIMENSIONS,
   FARE_BINS,
+  GEO_GRID,
   makeRange,
   filteredIndices,
   binCounts,
+  geoBinCounts,
   stats,
   describeFilter,
 } from "./filters.js";
@@ -42,6 +44,8 @@ import {
   createCategoryChart,
   createHeatmap,
 } from "./charts.js";
+
+import { createGeoMap } from "./map.js";
 
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -151,6 +155,8 @@ function buildDashboard(decoded) {
     distance: col("distance"),
     duration: col("duration"),
     fare: col("fare"),
+    lat: col("lat"),
+    lon: col("lon"),
   };
   const n = decoded.rowCount;
 
@@ -162,6 +168,8 @@ function buildDashboard(decoded) {
     borough: binCounts("borough", cols, null, null),
     cell: binCounts("cell", cols, null, null),
   };
+  // Map geometry: 40×40 lon/lat grid density over the fixed GEO_GRID box.
+  const fullCells = geoBinCounts(cols, null, GEO_GRID);
 
   // ---- the crossfilter core: one signal, five computeds --------------------
   const filters = signal({ ...EMPTY_FILTERS });
@@ -170,6 +178,7 @@ function buildDashboard(decoded) {
   const hourSel = computed(() => filters().hour);
   const boroughSel = computed(() => filters().borough);
   const cellSel = computed(() => filters().cell);
+  const geoSel = computed(() => filters().geo);
 
   // The fully filtered index set (single pass), and per-dimension sets that
   // exclude their own filter so each chart never filters itself (crossfilter
@@ -189,6 +198,10 @@ function buildDashboard(decoded) {
   const hourCounts = countsFor("hour");
   const boroughCounts = countsFor("borough");
   const cellCounts = countsFor("cell");
+  // The map's density excludes its own geo filter (crossfilter semantics).
+  const geoCounts = computed(() =>
+    geoBinCounts(cols, filteredIndices(cols, filters(), fareRange, "geo"), GEO_GRID),
+  );
 
   const totals = computed(() => stats(filteredAll(), cols));
 
@@ -293,6 +306,16 @@ function buildDashboard(decoded) {
         onToggle: (b) => toggleIn("borough", b),
         onBrush: (ids) => setBrush("borough", ids),
         onClear: () => clearDim("borough"),
+      })}
+      ${createGeoMap({
+        title: "Pickup map",
+        full: fullCells,
+        filtered: geoCounts,
+        selected: geoSel,
+        boroughSelected: boroughSel,
+        onBrush: (box) => setBrush("geo", box),
+        onToggleBorough: (b) => toggleIn("borough", b),
+        onClear: () => clearDim("geo"),
       })}
       ${createHeatmap({
         title: "Weekday × hour",

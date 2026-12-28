@@ -224,6 +224,46 @@ code {
 
 .heat-cell { fill: var(--bar-filter); cursor: pointer; }
 
+/* ---- pickup map ---------------------------------------------------------- */
+
+/* The map spans two chart rows beside the borough + heatmap column. */
+.charts .chart-map { grid-column: 1; grid-row: 2 / span 2; }
+.chart-map .chart-svg-slot {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.chart-map .map-svg { width: auto; height: 470px; }
+
+.map-borough {
+  fill: #1a2338;
+  stroke: #ffffff26;
+  stroke-width: 0.8;
+  cursor: pointer;
+}
+.map-borough:hover { fill: #212c49; }
+.map-borough-on { fill: #2e4066; stroke: #ffffffcc; stroke-width: 1; }
+.map-cell { fill: var(--bar-filter); }
+/* muted underlay of the full density, same role as the bar-full rects */
+.map-cell-full { fill: var(--bar-full); }
+.map-marker {
+  fill: var(--warm);
+  stroke: var(--bg);
+  stroke-width: 1;
+  cursor: pointer;
+}
+.map-marker.map-borough-on { stroke: #ffffffcc; }
+.map-marker-label {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+}
+@media (max-width: 900px) {
+  .charts .chart-map { grid-column: auto; grid-row: auto; }
+  .chart-map .map-svg { height: 380px; }
+}
+
 .chart-readout {
   margin: 0;
   min-height: 15px;

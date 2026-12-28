@@ -76,7 +76,9 @@ The correlations are the point — cross-filtering *reveals structure*:
 
 Four SVG charts (hand-rolled rects, fixed scale from the full dataset):
 **fare histogram** (36 bins, p98 ceiling), **pickup hour of day**, **borough
-bars**, **weekday × hour heatmap**.
+bars**, **weekday × hour heatmap** — plus a hand-drawn **pickup map** (SVG
+borough outlines + 40×40 lon/lat grid density) that cross-filters on a
+brushed lat/lon bounding box.
 
 - Muted bars = full dataset; accent bars = the current filtered set.
 - **Drag to brush** — press and drag across any chart to select a range on
@@ -99,6 +101,14 @@ bars**, **weekday × hour heatmap**.
   like "Sun 08:00, Sun 09:00, Sun 10:00 +6 more").
 - Numbers panel (total / filtered trips, mean fare, mean duration) and the
   virtualized trip table are pure bindings off the same computeds.
+- **The map** — drag a rectangle to filter pickups by a lon/lat box (a `GEO`
+  chip appears; the density drains inside the box while the rest stays lit);
+  press inside the box to move it, or near an edge to resize; click a
+  borough polygon (or the JFK/LGA markers) to toggle that borough; the map's
+  own density reshapes live whenever *other* dimensions filter. Density is
+  grid-binned (40×40 over the fixed geo box, never 200k individual dots):
+  a muted underlay of the full density plus an accent overlay whose opacity
+  scales with √(filtered/full) per cell.
 - Optional perf readout: the **recompute ms** button in the footer toggles a
   corner HUD with the filter write → settle latency (measured from the
   signal write through the scheduler flush).
@@ -121,10 +131,11 @@ filters = signal({ fare, hour, borough, cell })  ◀── chart interactions
         virtualKeyed(filteredWindowedSource) ── only visible rows in the DOM
 ```
 
-Everything lives in three plain modules: `src/filters.js` (pure crossfilter
+Everything lives in four plain modules: `src/filters.js` (pure crossfilter
 core — importable from Node and the browser), `src/charts.js` (SVG chart
-components on `html`/`effectScope`), `src/app.js` (signals → computeds →
-effects). `index.html` resolves `@orditojs/core` through an import map pointed
+components on `html`/`effectScope`), `src/map.js` (the pickup map + its
+2-D box-brush gesture), `src/app.js` (signals → computeds → effects).
+`index.html` resolves `@orditojs/core` through an import map pointed
 straight at `packages/core/dist/` — the demo imports the workspace, nothing
 else.
 
