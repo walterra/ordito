@@ -27,6 +27,34 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./kernel": {
+      "types": "./dist/kernel/index.d.ts",
+      "default": "./dist/kernel/index.js"
+    },
+    "./dom": {
+      "types": "./dist/dom/index.d.ts",
+      "default": "./dist/dom/index.js"
+    },
+    "./data": {
+      "types": "./dist/data/index.d.ts",
+      "default": "./dist/data/index.js"
+    },
+    "./resource": {
+      "types": "./dist/resource/index.d.ts",
+      "default": "./dist/resource/index.js"
+    },
+    "./form": {
+      "types": "./dist/form/index.d.ts",
+      "default": "./dist/form/index.js"
+    },
+    "./portal": {
+      "types": "./dist/dom/portal.d.ts",
+      "default": "./dist/dom/portal.js"
+    },
+    "./lazy": {
+      "types": "./dist/dom/lazy.d.ts",
+      "default": "./dist/dom/lazy.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
