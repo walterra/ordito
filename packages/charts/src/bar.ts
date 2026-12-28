@@ -75,7 +75,8 @@ export function barChart(options: BarChartOptions): TemplateResult {
 
 	const padL = labelW + 8;
 	const padR = 8;
-	const laneW = W - padL - padR;
+	// Never negative: a degenerate width still renders (empty lanes, no crash).
+	const laneW = Math.max(0, W - padL - padR);
 	const px = (v: number): number => (v / yMax) * laneW;
 	const barY = (row: number): number => row * rowH + (rowH - barH) / 2;
 

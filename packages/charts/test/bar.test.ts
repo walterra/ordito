@@ -111,3 +111,42 @@ test("barChart with no usable data renders an empty div", (t) => {
 	assert.equal(host.querySelector("svg"), null);
 	t.after(() => res.dispose());
 });
+
+test("barChart edge cases: single row, all-null metric, degenerate width", (t) => {
+	setupDom();
+	const single = barChart({
+		data: { columns: DATA.columns, rows: [["only", 7]] },
+	});
+	const singleHost = document.createElement("div");
+	mount(single, singleHost);
+	assert.equal(singleHost.querySelectorAll("g").length, 1);
+	assert.match(singleHost.textContent ?? "", /7/);
+
+	const allNull: ChartData = {
+		columns: DATA.columns,
+		rows: [
+			["edge-1", null],
+			["edge-2", null],
+		],
+	};
+	const nulls = barChart({ data: allNull });
+	const nullsHost = document.createElement("div");
+	mount(nulls, nullsHost);
+	const widths = [...nullsHost.querySelectorAll("g")].map((g) =>
+		Number(g.querySelectorAll("rect")[1]!.getAttribute("width")),
+	);
+	assert.ok(widths.every((w) => w === 0), "null values are gaps: zero-width bars");
+	assert.ok(widths.every((w) => Number.isFinite(w)));
+
+	// A viewBox narrower than the label gutter must not produce negative geometry.
+	const tiny = barChart({ data: DATA, width: 40, labelWidth: 100 });
+	const tinyWidths = [...tiny.fragment.querySelectorAll("rect")].map((r) =>
+		Number(r.getAttribute("width")),
+	);
+	assert.ok(tinyWidths.every((w) => w >= 0), "no negative rect widths");
+	t.after(() => {
+		single.dispose();
+		nulls.dispose();
+		tiny.dispose();
+	});
+});

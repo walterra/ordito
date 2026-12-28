@@ -39,6 +39,28 @@ test("a token theme with no palette still falls back to currentColor everywhere"
 	assert.equal(theme.series(0), `var(--ordito-chart-accent-0, ${DEFAULT_ACCENTS[0]})`);
 });
 
+test("autoTheme surfaces, borders, and delta chips stay theme-neutral", () => {
+	const theme = autoTheme();
+	assert.match(theme.surface(), /^rgba\(127,127,127,/);
+	assert.match(theme.border(), /^rgba\(127,127,127,/);
+	assert.equal(theme.delta("up"), "#B47F1E");
+	assert.equal(theme.delta("down"), "#2E8F7A");
+	assert.match(theme.deltaTrack("up"), /^rgba\(231,182,76,/);
+	assert.match(theme.deltaTrack("down"), /^rgba\(84,179,153,/);
+});
+
+test("tokenTheme exposes surface, border, and delta variables", () => {
+	const theme = tokenTheme({ surface: "#101010", border: "#333", deltaUp: "#aaa", deltaDown: "#bbb" });
+	assert.equal(theme.surface(), "var(--ordito-chart-surface, #101010)");
+	assert.equal(theme.border(), "var(--ordito-chart-border, #333)");
+	assert.equal(theme.delta("up"), "var(--ordito-chart-delta-up, #aaa)");
+	assert.equal(theme.delta("down"), "var(--ordito-chart-delta-down, #bbb)");
+	const vars = theme.vars();
+	assert.equal(vars["--ordito-chart-surface"], "#101010");
+	assert.equal(vars["--ordito-chart-delta-up"], "#aaa");
+	assert.equal(vars["--ordito-chart-delta-down"], "#bbb");
+});
+
 test("applyChartVars writes custom properties through CSSOM (no stylesheet)", (t) => {
 	setupDom();
 	const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");

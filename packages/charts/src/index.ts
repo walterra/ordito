@@ -4,10 +4,16 @@
  * Reactive SVG charts from columnar data. The SVG strategy (and why it is
  * needed at all) is documented in src/svg.ts; theming layers in src/theme.ts.
  */
+
+// SVG foundation
 export { svgRoot, svgPart, isSvgElement } from "./svg.ts";
+
+// Primitives
 export { linearScale, timeScale, type Scale } from "./scales.ts";
 export { niceMax, niceTicks, timeTicks, timeLabel, type Tick } from "./ticks.ts";
 export { formatNumber, formatPercent, formatDate, formatValue } from "./format.ts";
+
+// Theming
 export {
 	autoTheme,
 	tokenTheme,
@@ -16,5 +22,22 @@ export {
 	type ChartTheme,
 	type TokenPalette,
 } from "./theme.ts";
+
+// Charts
 export { barChart, type BarChartOptions } from "./bar.ts";
+export { metricChart, type MetricChartOptions } from "./metric.ts";
+export {
+	lineChart,
+	areaChart,
+	type XYChartOptions,
+	type SeriesSpec,
+} from "./xy.ts";
+export {
+	compositionChart,
+	type CompositionOptions,
+	type ChartPanel,
+	type PanelKind,
+} from "./composition.ts";
+
+// Data model
 export type { Cell, ChartData, Column, LooseFormat } from "./types.ts";

@@ -38,6 +38,14 @@ export interface ChartTheme {
 	track(): string;
 	/** Label color drawn ON a series-colored mark (contrast is against the mark, not the page). */
 	onMark(): string;
+	/** Panel surface (a composition panel's background). */
+	surface(): string;
+	/** Panel border. */
+	border(): string;
+	/** Delta chip ink for a positive / negative change. */
+	delta(kind: "up" | "down"): string;
+	/** Delta chip background for a positive / negative change. */
+	deltaTrack(kind: "up" | "down"): string;
 	/** CSS custom properties to apply to the chart's host element (layer 2); empty for layer 1. */
 	vars(): Readonly<Record<string, string>>;
 }
@@ -56,6 +64,10 @@ export function autoTheme(): ChartTheme {
 		grid: () => "rgba(127,127,127,0.18)",
 		track: () => "rgba(127,127,127,0.16)",
 		onMark: () => "#ffffff",
+		surface: () => "rgba(127,127,127,0.06)",
+		border: () => "rgba(127,127,127,0.22)",
+		delta: (kind) => (kind === "up" ? "#B47F1E" : "#2E8F7A"),
+		deltaTrack: (kind) => (kind === "up" ? "rgba(231,182,76,0.18)" : "rgba(84,179,153,0.16)"),
 		vars: () => ({}),
 	};
 }
@@ -70,6 +82,13 @@ export interface TokenPalette {
 	grid?: string;
 	/** Mark tracks. */
 	track?: string;
+	/** Panel surface. */
+	surface?: string;
+	/** Panel border. */
+	border?: string;
+	/** Delta chip inks. */
+	deltaUp?: string;
+	deltaDown?: string;
 	/** Font family for text. */
 	font?: string;
 }
@@ -96,6 +115,17 @@ export function tokenTheme(palette: TokenPalette = {}): ChartTheme {
 		grid: () => palette.grid ?? "rgba(127,127,127,0.18)",
 		track: () => palette.track ?? "rgba(127,127,127,0.16)",
 		onMark: () => "#ffffff",
+		surface: () => `var(--ordito-chart-surface, ${palette.surface ?? "rgba(127,127,127,0.06)"})`,
+		border: () => `var(--ordito-chart-border, ${palette.border ?? "rgba(127,127,127,0.22)"})`,
+		delta: (kind) => {
+			const fallback = kind === "up" ? (palette.deltaUp ?? "#B47F1E") : (palette.deltaDown ?? "#2E8F7A");
+			return `var(--ordito-chart-delta-${kind}, ${fallback})`;
+		},
+		deltaTrack: (kind) => {
+			// The chip backgrounds are translucent tints of the chip inks; a token
+			// theme overrides the ink only and keeps the neutral tint families.
+			return kind === "up" ? "rgba(231,182,76,0.18)" : "rgba(84,179,153,0.16)";
+		},
 		vars: () => {
 			const out: Record<string, string> = {};
 			accents.forEach((a, i) => {
@@ -104,6 +134,10 @@ export function tokenTheme(palette: TokenPalette = {}): ChartTheme {
 			if (palette.ink !== undefined) out["--ordito-chart-ink"] = palette.ink;
 			if (palette.grid !== undefined) out["--ordito-chart-grid"] = palette.grid;
 			if (palette.track !== undefined) out["--ordito-chart-track"] = palette.track;
+			if (palette.surface !== undefined) out["--ordito-chart-surface"] = palette.surface;
+			if (palette.border !== undefined) out["--ordito-chart-border"] = palette.border;
+			if (palette.deltaUp !== undefined) out["--ordito-chart-delta-up"] = palette.deltaUp;
+			if (palette.deltaDown !== undefined) out["--ordito-chart-delta-down"] = palette.deltaDown;
 			if (palette.font !== undefined) out["--ordito-chart-font"] = palette.font;
 			return out;
 		},
