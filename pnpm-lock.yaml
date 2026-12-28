@@ -24,6 +24,15 @@ importers:
         specifier: ^7.8.6
         version: 7.8.6
 
+  examples/optimistic-feed:
+    devDependencies:
+      '@orditojs/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      jsdom:
+        specifier: ^31.3.0
+        version: 31.3.0
+
   packages/arrow:
     devDependencies:
       '@orditojs/core':
