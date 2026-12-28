@@ -280,6 +280,13 @@ export function draggable(el: Element, options?: DraggableOptions): DraggableRes
   if (keyboardOn) {
     add(el, "keydown", (event: Event): void => {
       const e = event as KeyboardEvent;
+      // The move mode is driven only by keys pressed while the draggable
+      // element itself has focus. A keydown that merely bubbles up from a
+      // nested child — typically a focusable control inside the card
+      // (button, a[href], input, select, textarea, [tabindex], a popover
+      // trigger) — belongs to that control's activation and must never
+      // start or steer a grab (#106).
+      if (e.target !== el) return;
       if (!grabbed) {
         if (e.key === " " || e.key === "Enter") {
           e.preventDefault();
