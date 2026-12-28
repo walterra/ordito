@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ordito — live ticker &amp; leaderboard</title>
+  <link rel="stylesheet" href="src/style.css" />
+  <!-- Empty inline icon: browsers otherwise request /favicon.ico, which the
+       demo server (correctly) 404s — noisy in console-error smoke tests. -->
+  <link rel="icon" href="data:," />
+  <!-- No bundler: the import map points at the workspace build of
+       @orditojs/core. server.mjs mounts /_core/ on packages/core/dist/
+       (the repo root itself is never served — see server.mjs). -->
+  <script type="importmap">
+    {
+      "imports": {
+        "@orditojs/core": "/_core/index.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
