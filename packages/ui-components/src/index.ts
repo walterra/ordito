@@ -44,6 +44,8 @@ export {
   composer,
   toolCard,
   streamingIndicator,
+  type ChatKitHandle,
+  type ComposerHandle,
   type ChatMessage,
   type MessageListOptions,
   type ComposerOptions,
