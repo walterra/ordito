@@ -114,6 +114,17 @@ brushed lat/lon bounding box.
 - Optional perf readout: the **recompute ms** button in the footer toggles a
   corner HUD with the filter write → settle latency (measured from the
   signal write through the scheduler flush).
+- **Drag a row onto a panel** (core `draggable`/`dropZone` primitives) — each
+  visible table row is a drag source carrying its trip facts; dropping it on
+  a chart panel creates that panel's filter: the borough card adds the row's
+  borough (a no-op when it is already selected), the fare card creates a
+  ±1-bin band around the row's fare, the hour card the row's hour bin, the
+  map card a ±0.005° box around the row's pickup. Only trip payloads are
+  accepted (`accept`); zones highlight (quiet accent outline) while a
+  compatible drag hovers. Keyboard path for free: focus a row, **Space**
+  grabs, arrows target zones, **Enter** commits, **Escape** cancels.
+  (Depends on the `draggable`/`dropZone` API — see the demo commit that
+  wired it; it needs a rebase if that API changes shape.)
 
 ## Architecture
 

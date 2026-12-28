@@ -449,6 +449,20 @@ code {
 }
 .row:nth-child(odd) { background: #ffffff09; }   /* stronger zebra */
 .row:hover { background: #ffffff12; }
+/* drag-and-drop (core draggable/dropZone): a row being dragged dims in
+   place; a grabbed row (keyboard mode) and a hovered drop zone take the
+   quiet accent treatment — outline only, no layout shift. */
+.row.o-dragging { opacity: 0.45; }
+.row.o-drag-grabbed {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent-edge);
+  outline-offset: -1px;
+}
+.chart.drop-target {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+}
 /* numeric columns read right-aligned, like the dataset grid */
 .table-head span:nth-child(n+4),
 .row span:nth-child(n+4) { text-align: right; }

@@ -22,6 +22,8 @@ import {
   mount,
   decodeTable,
   virtualKeyed,
+  draggable,
+  dropZone,
 } from "@orditojs/core";
 
 import {
@@ -452,9 +454,13 @@ function buildDashboard(decoded) {
           id: i,
           time: formatTime(cols.ts[i]),
           borough: BOROUGHS[cols.borough[i]],
+          boroughId: cols.borough[i],
           passengers: cols.passengers[i],
           distance: cols.distance[i],
           fare: cols.fare[i],
+          hour: cols.hour[i],
+          lat: cols.lat[i],
+          lon: cols.lon[i],
         });
       }
       return rows;
@@ -464,7 +470,8 @@ function buildDashboard(decoded) {
     key: (r) => r.id,
     viewport: { scrollTop, height: viewportHeight },
     overscan: 6,
-  }, (r) => html`
+  }, (r) => {
+    const t = html`
     <div class="row" style=${`top: ${r.index * ROW_H}px`}>
       <span class="mono">#${r.id}</span>
       <span>${r.time}</span>
@@ -473,7 +480,26 @@ function buildDashboard(decoded) {
       <span>${r.distance.toFixed(2)} km</span>
       <span class="mono">$${r.fare.toFixed(2)}</span>
     </div>
-  `);
+  `;
+    // Every visible row is a drag source: the payload is the row's trip
+    // facts (borough id, fare, hour, pickup lat/lon). Drop zones live on
+    // the chart cards (see attachDropZones below); each zone's `accept`
+    // checks this payload shape. Keyboard fallback is free: focus a row,
+    // Space grabs, arrows target a zone, Enter commits, Escape cancels.
+    draggable(t.fragment.firstElementChild, {
+      payload: () => ({
+        kind: "trip",
+        id: r.id,
+        boroughId: r.boroughId,
+        borough: r.borough,
+        fare: r.fare,
+        hour: r.hour,
+        lat: r.lat,
+        lon: r.lon,
+      }),
+    });
+    return t;
+  });
 
   // The style attribute binding sets cssText, so the declaration needs its
   // property name — a bare "Npx" is invalid and silently dropped.
@@ -521,6 +547,58 @@ function buildDashboard(decoded) {
     const onScroll = () => scrollTop.set(scroller.scrollTop);
     scroller.addEventListener("scroll", onScroll);
     viewportHeight.set(scroller.clientHeight || 280);
+  });
+
+  // ---- drag a row onto a panel to create that panel's filter ---------------
+  // The four statistical cards are drop zones; only trip payloads are
+  // accepted (`accept` filters everything else out — inert, no highlight).
+  // Semantics per zone:
+  //   borough card  → adds the row's borough to the borough filter; a no-op
+  //                   when that borough is already in the selection.
+  //   fare card     → a fare band of ±1 histogram bin around the row's fare
+  //                   (replaces the fare filter, exactly like a brushed band).
+  //   hour card     → the row's hour bin exactly ([h, h]).
+  //   map card      → a geo box of ±0.005° (≈1 km) around the row's pickup.
+  let zonesAttached = false;
+  effect(() => {
+    if (zonesAttached) return;
+    const cardOf = (title) =>
+      [...view.fragment.querySelectorAll(".chart")].find(
+        (c) => c.querySelector("h3")?.textContent === title,
+      );
+    const fareCard = cardOf("Fare per trip");
+    const hourCard = cardOf("Pickup hour of day");
+    const boroughCard = cardOf("Borough");
+    const mapCard = cardOf("Pickup map");
+    if (!fareCard || !hourCard || !boroughCard || !mapCard) return;
+    zonesAttached = true;
+    const isTrip = (p) =>
+      p !== null && typeof p === "object" && p.kind === "trip";
+    const zoneOpts = (onDrop) => ({
+      highlightClass: "drop-target", accept: isTrip, onDrop,
+    });
+    dropZone(boroughCard, zoneOpts((p) => {
+      const cur = boroughSel() ?? [];
+      if (cur.includes(p.boroughId)) return; // already filtered: no-op
+      toggleIn("borough", p.boroughId);
+    }));
+    dropZone(fareCard, zoneOpts((p) => {
+      const bin = Math.round((p.fare - fareRange.lo) / fareRange.width);
+      const b = Math.max(0, Math.min(FARE_BINS - 1, bin));
+      setBrush("fare", [Math.max(0, b - 1), Math.min(FARE_BINS - 1, b + 1)]);
+    }));
+    dropZone(hourCard, zoneOpts((p) => {
+      setBrush("hour", [p.hour, p.hour]);
+    }));
+    dropZone(mapCard, zoneOpts((p) => {
+      const S = 0.005; // half-span in degrees (≈1 km)
+      const la = Math.max(mapExtent.lat0, Math.min(mapExtent.lat1, p.lat));
+      const lo = Math.max(mapExtent.lon0, Math.min(mapExtent.lon1, p.lon));
+      setBrush("geo", [
+        Math.max(mapExtent.lat0, la - S), Math.min(mapExtent.lat1, la + S),
+        Math.max(mapExtent.lon0, lo - S), Math.min(mapExtent.lon1, lo + S),
+      ]);
+    }));
   });
 
   return view;
