@@ -1,5 +1,0 @@
----
-"@orditojs/ui-components": minor
----
-
-feat(ui-components): chat kit rich content parts (#115) — `ChatMessage` gains an optional `parts?: ReadonlyArray<ChatMessagePart>` alongside the unchanged `content: string` simple path (parts win when present). `ChatMessagePart` is the union of `ChatTextPart` (text, inserted as text never HTML), `ChatThinkingPart` (collapsed `<details>`, `collapsed: false` opens it), `ChatImagePart` (`<img>` via attribute slots) and `ChatToolPart` (opaque `call`/`result`; the new `messageList` `renderTool` slot projects it — typically into the kit's own `toolCard()` — with a collapsed-JSON `<details>` fallback). Streaming interop: keep the live stream tail as a trailing `text` part; reconciliation's per-entry signature covers the parts array, so a growing tail re-renders just that message and stick-to-bottom keeps following. A custom `render` still overrides per message; content-only messages render exactly as before. All part types join the package barrel (and the pinned barrel-guard surface).
