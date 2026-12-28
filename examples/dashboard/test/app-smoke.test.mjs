@@ -88,15 +88,16 @@ test("the dashboard app boots and cross-filters in a DOM", async (t) => {
     // jsdom has no layout: give the svg the real viewBox geometry so pointer
     // coordinates map to bars.
     boroughSvg.getBoundingClientRect = () => ({
-      left: 0, top: 0, width: 340, height: 150, right: 340, bottom: 150,
+      left: 0, top: 0, width: 340, height: 104, right: 340, bottom: 104,
       x: 0, y: 0, toJSON() {},
     });
-    // JFK is bar index 4: x = PLOT_X + 4 * (barW + gap) + barW / 2 ≈ 254.
+    // JFK is row index 4: y = PLOT_Y + 4 * rowH + rowH / 2 ≈ 67.5 (the bars
+    // are horizontal — the row axis is vertical).
     boroughSvg.dispatchEvent(
-      new dom.window.MouseEvent("pointerdown", { bubbles: true, clientX: 254, clientY: 60 }),
+      new dom.window.MouseEvent("pointerdown", { bubbles: true, clientX: 120, clientY: 67.5 }),
     );
     boroughSvg.dispatchEvent(
-      new dom.window.MouseEvent("pointerup", { bubbles: true, clientX: 254, clientY: 60 }),
+      new dom.window.MouseEvent("pointerup", { bubbles: true, clientX: 120, clientY: 67.5 }),
     );
     await new Promise((r) => setTimeout(r, 50));
 

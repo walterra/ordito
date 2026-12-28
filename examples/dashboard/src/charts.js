@@ -41,9 +41,10 @@ import { WEEKDAYS, CELL_COUNT, HOURS, WEEK, describeFilter } from "./filters.js"
  *  plot at ~125–140px. */
 const VB_W = 340;
 const VB_H = 104;
-/** Plot area inside the viewBox (room for the x-axis labels below). */
-const PLOT_X = 6;
-const PLOT_W = VB_W - PLOT_X - 6;
+/** Plot area inside the viewBox (room for the x-axis labels below). Side
+ *  margins sit on the tight end of the scale so the plot fills the panel. */
+const PLOT_X = 4;
+const PLOT_W = VB_W - PLOT_X - 4;
 const PLOT_Y = 3;
 const PLOT_H = 86;
 
@@ -60,6 +61,13 @@ const fmt = (n) => n.toLocaleString("en-US");
  * readable ~10px.
  */
 const AXIS_FONT = 8;
+
+/** Compact count for in-chart value labels: 200000 → "200k", 950 → "950". */
+function fmtCompact(n) {
+  if (n >= 100000) return `${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
 
 /**
  * Split the header count readout into two spans — "shown / total" — so the
@@ -456,7 +464,10 @@ function totalOf(xs) {
 }
 
 /**
- * Category bar chart (boroughs). Click toggles membership in the selection.
+ * Category bar chart (boroughs), horizontal: category names right-aligned
+ * in a label column, bars growing from a vertical baseline axis to the
+ * right, and the full-dataset count labelled at each bar end. Click toggles
+ * membership in the selection; drag brushes a contiguous row span.
  *
  * @param opts.labels    string[] category labels
  * @param opts.full      Int32Array full counts (fixed)
@@ -472,9 +483,18 @@ function totalOf(xs) {
 export function createCategoryChart(opts) {
   const { title, labels, full, filtered, selfFiltered, selected, onToggle, onBrush, onClear } = opts;
   const count = labels.length;
-  const gap = 10;
-  const barW = (PLOT_W - gap * (count - 1)) / count;
+  // Horizontal bars: category name right-aligned in a label column on the
+  // left, bar growing from the axis to the right, value label at the bar end.
+  // Rows split the plot height evenly; the bar stops short of the value-label
+  // gutter so the longest label always fits.
+  const LBL_W = 58;                    // label column (right edge of names)
+  const BX = LBL_W + 8;                // bar axis (baseline) x
+  const BAR_MAX_W = VB_W - BX - 30;    // gutter for the end-of-bar value label
+  const rowH = PLOT_H / count;
+  const barH = Math.min(9, rowH - 3.5);
   const max = Math.max(1, ...full);
+  const rowY = (i) => PLOT_Y + i * rowH + (rowH - barH) / 2;
+  const rowMid = (i) => PLOT_Y + i * rowH + rowH / 2;
 
   const svg = svgEl("svg", {
     viewBox: `0 0 ${VB_W} ${VB_H}`,
@@ -483,31 +503,43 @@ export function createCategoryChart(opts) {
     "aria-label": title,
     preserveAspectRatio: "none",
   });
-  const fullBars = [];
+  // Baseline axis: one vertical hairline the bars grow from — reads as an
+  // axis, not as a card edge.
+  svg.appendChild(svgEl("line", {
+    x1: BX, y1: PLOT_Y, x2: BX, y2: PLOT_Y + PLOT_H,
+    stroke: "#ffffff2e", "stroke-width": 0.7,
+  }));
   const filterBars = [];
   for (let b = 0; b < count; b++) {
-    const x = PLOT_X + b * (barW + gap);
-    const fh = (full[b] / max) * PLOT_H;
+    const fw = (full[b] / max) * BAR_MAX_W;
     const fb = svgEl("rect", {
-      x, y: PLOT_Y + PLOT_H - fh, width: barW, height: fh, rx: 1.5, class: "bar-full",
+      x: BX, y: rowY(b), width: fw, height: barH, class: "bar-full",
     });
     const rb = svgEl("rect", {
-      x, y: PLOT_Y + PLOT_H, width: barW, height: 0, rx: 1.5, class: "bar-filter",
+      x: BX, y: rowY(b), width: 0, height: barH, class: "bar-filter",
     });
     svg.appendChild(fb);
     svg.appendChild(rb);
-    fullBars.push(fb);
     filterBars.push(rb);
+    // Value label: the full-dataset count, just past the bar end.
+    const vl = svgEl("text", {
+      x: BX + fw + 3, y: rowMid(b) + 2.4,
+      class: "axis", "text-anchor": "start", "font-size": 6.5,
+      style: "fill:#8b94a7",
+    });
+    vl.textContent = fmtCompact(full[b]);
+    svg.appendChild(vl);
+    // Row label: the category name, right-aligned in the label column.
     const t = svgEl("text", {
-      x: x + barW / 2, y: VB_H - 3, class: "axis", "text-anchor": "middle",
+      x: LBL_W, y: rowMid(b) + 2.6, class: "axis", "text-anchor": "end",
       "font-size": AXIS_FONT,
     });
     t.textContent = labels[b];
     svg.appendChild(t);
   }
-  // Translucent brush overlay band over the brushed span.
+  // Translucent brush overlay band over the brushed rows.
   const band = svgEl("rect", {
-    class: "brush-band", x: 0, y: PLOT_Y, width: 0, height: PLOT_H,
+    class: "brush-band", x: 0, y: PLOT_Y, width: VB_W, height: 0,
     visibility: "hidden",
   });
   svg.appendChild(band);
@@ -518,8 +550,8 @@ export function createCategoryChart(opts) {
     }
     const lo = Math.min(...sel);
     const hi = Math.max(...sel);
-    band.setAttribute("x", String(PLOT_X + lo * (barW + gap)));
-    band.setAttribute("width", String((hi - lo) * (barW + gap) + barW));
+    band.setAttribute("y", String(PLOT_Y + lo * rowH));
+    band.setAttribute("height", String((hi - lo + 1) * rowH));
     band.setAttribute("visibility", "visible");
   };
 
@@ -546,13 +578,13 @@ export function createCategoryChart(opts) {
   const rangeEl = body.fragment.querySelector("[data-range]");
 
   // ----- pointer interaction: click toggles, drag brushes a span -----------
-  // Clamped to the bar grid: a drag starting in a gap or outside the chart
-  // pins to the nearest category.
+  // Clamped to the row grid: a drag starting above the first row or below the
+  // last pins to the nearest category.
   const posFromEvent = (e) => {
     const rect = svg.getBoundingClientRect();
-    if (rect.width === 0) return null;
-    const x = (e.clientX - rect.left) * (VB_W / rect.width);
-    const b = Math.floor((x - PLOT_X) / (barW + gap));
+    if (rect.width === 0 || rect.height === 0) return null;
+    const y = (e.clientY - rect.top) * (VB_H / rect.height);
+    const b = Math.floor((y - PLOT_Y) / rowH);
     return b < 0 ? 0 : b >= count ? count - 1 : b;
   };
   // ----- manipulating an existing selection: move / resize ------------------
@@ -570,13 +602,13 @@ export function createCategoryChart(opts) {
     if (sel === null || sel.length === 0) return null;
     const p = pointerInVB(svg, e, VB_H);
     if (p === null) return null;
-    const tol = EDGE_GRAB_PX * p.kx;
+    const tol = EDGE_GRAB_PX * p.ky;
     const [lo, hi] = spanOf(sel);
-    const left = PLOT_X + lo * (barW + gap);
-    const right = PLOT_X + (hi + 1) * (barW + gap);
-    if (Math.abs(p.x - left) <= tol) return { mode: "resize-lo", base: [lo, hi] };
-    if (Math.abs(p.x - right) <= tol) return { mode: "resize-hi", base: [lo, hi] };
-    if (p.x >= left && p.x <= right) return { mode: "move", base: [lo, hi] };
+    const top = PLOT_Y + lo * rowH;
+    const bottom = PLOT_Y + (hi + 1) * rowH;
+    if (Math.abs(p.y - top) <= tol) return { mode: "resize-lo", base: [lo, hi] };
+    if (Math.abs(p.y - bottom) <= tol) return { mode: "resize-hi", base: [lo, hi] };
+    if (p.y >= top && p.y <= bottom) return { mode: "move", base: [lo, hi] };
     return null;
   };
   const dragHit = (hit, startPos, pos) => {
@@ -620,9 +652,7 @@ export function createCategoryChart(opts) {
     effect(() => {
       const fc = filtered();
       for (let b = 0; b < count; b++) {
-        const h = (fc[b] / max) * PLOT_H;
-        filterBars[b].setAttribute("y", String(PLOT_Y + PLOT_H - h));
-        filterBars[b].setAttribute("height", String(h));
+        filterBars[b].setAttribute("width", String((fc[b] / max) * BAR_MAX_W));
       }
     });
     effect(() => {
@@ -670,14 +700,20 @@ export function createCategoryChart(opts) {
  */
 export function createHeatmap(opts) {
   const { title, full, filtered, selfFiltered, selected, onToggle, onBrush, onClear } = opts;
-  const CELL_W = (PLOT_W - 24) / HOURS;
-  const CELL_H = 11;
-  const X0 = 24; // room for weekday labels
+  // The heatmap sits in the 2×2 grid beside the map, same viewBox as every
+  // other chart (340×104): seven tall rows fill the panel exactly — no empty
+  // band under the grid — and axis type is sized in viewBox units for the
+  // render scale so labels land at ~10px on screen.
+  const X0 = 16; // room for weekday labels
+  const CELL_W = (VB_W - X0 - 6) / HOURS;
+  const CELL_H = 12;
   const Y0 = 3;
+  const HEAT_VB_H = VB_H;
+  const HEAT_FONT = 6;
   const max = Math.max(1, ...full);
 
   const svg = svgEl("svg", {
-    viewBox: `0 0 ${VB_W} ${Y0 + WEEK * CELL_H + 16}`,
+    viewBox: `0 0 ${VB_W} ${HEAT_VB_H}`,
     class: "chart-svg heatmap",
     role: "img",
     "aria-label": title,
@@ -686,15 +722,15 @@ export function createHeatmap(opts) {
   const cells = [];
   for (let wd = 0; wd < 7; wd++) {
     const label = svgEl("text", {
-      x: X0 - 4, y: Y0 + wd * CELL_H + CELL_H - 2.5, class: "axis",
-      "text-anchor": "end", "font-size": AXIS_FONT,
+      x: X0 - 3, y: Y0 + wd * CELL_H + CELL_H - 3, class: "axis",
+      "text-anchor": "end", "font-size": HEAT_FONT,
     });
     label.textContent = WEEKDAYS[wd];
     svg.appendChild(label);
     for (let h = 0; h < HOURS; h++) {
       const cell = svgEl("rect", {
-        x: X0 + h * CELL_W + 0.5, y: Y0 + wd * CELL_H + 0.5,
-        width: CELL_W - 1, height: CELL_H - 1, rx: 1.5, class: "heat-cell",
+        x: X0 + h * CELL_W + 0.4, y: Y0 + wd * CELL_H + 0.4,
+        width: CELL_W - 0.8, height: CELL_H - 0.8, class: "heat-cell",
       });
       const v = full[wd * HOURS + h] / max;
       cell.setAttribute("fill-opacity", String(0.05 + 0.95 * Math.sqrt(v)));
@@ -705,7 +741,7 @@ export function createHeatmap(opts) {
   for (let h = 0; h < HOURS; h += 3) {
     const label = svgEl("text", {
       x: X0 + h * CELL_W + CELL_W / 2, y: Y0 + WEEK * CELL_H + 12,
-      class: "axis", "text-anchor": "middle", "font-size": AXIS_FONT,
+      class: "axis", "text-anchor": "middle", "font-size": HEAT_FONT,
     });
     label.textContent = `${String(h).padStart(2, "0")}`;
     svg.appendChild(label);
@@ -739,7 +775,7 @@ export function createHeatmap(opts) {
 
   const hoverSig = signal(-1);
   const body = html`
-    <figure class="chart card">
+    <figure class="chart card chart-heat">
       <figcaption>
         <h3>${title}</h3>
         <span class="chart-side">
@@ -764,14 +800,13 @@ export function createHeatmap(opts) {
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0) return null;
     const x = (e.clientX - rect.left) * (VB_W / rect.width);
-    const y = (e.clientY - rect.top) * ((Y0 + WEEK * CELL_H + 16) / rect.height);
+    const y = (e.clientY - rect.top) * (HEAT_VB_H / rect.height);
     const h = Math.floor((x - X0) / CELL_W);
     const wd = Math.floor((y - Y0) / CELL_H);
     const hc = h < 0 ? 0 : h >= HOURS ? HOURS - 1 : h;
     const wdc = wd < 0 ? 0 : wd >= WEEK ? WEEK - 1 : wd;
     return wdc * HOURS + hc;
   };
-  const HEAT_VB_H = Y0 + WEEK * CELL_H + 16;
   const cellsOfBox = ({ wd0, wd1, h0, h1 }) => {
     const out = [];
     for (let wd = wd0; wd <= wd1; wd++) {

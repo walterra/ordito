@@ -249,14 +249,22 @@ code {
 
 /* ---- charts --------------------------------------------------------------- */
 
-/* Three across at laptop widths; each panel (header + svg + readout) is
-   sized to ~150–190px total so five charts + table fit one viewport. */
+/* Charts: the pickup map is the wide left column (spanning both chart
+   rows), and the four statistical charts sit right of it in a 2×2 grid —
+   fare histogram + borough bars on the left column, hour-of-day + the
+   weekday×hour heatmap on the right. Every chart panel is the same height
+   (identical 340×104 viewBoxes), so the rows stay even. */
 .charts {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 380px repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-@media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }
+.chart-map { grid-column: 1; grid-row: 1 / span 2; }
+@media (max-width: 900px) {
+  .charts { grid-template-columns: 1fr; }
+  .chart-map { grid-column: auto; grid-row: auto; }
+  .chart-map .chart-svg-slot { min-height: 320px; }
+}
 
 /* Compact header row: title left, count readout right, hairline under it. */
 .chart { margin: 0; display: flex; flex-direction: column; gap: 2px; padding: 5px 9px 4px; }
@@ -280,6 +288,9 @@ code {
 .chart-total {
   font-family: var(--mono);
   font-size: 10px;
+  /* the "146 / 200,000" readout never wraps to a second line — a long geo
+     range would otherwise grow the caption (and shift the whole panel) */
+  white-space: nowrap;
   /* tabular instrument readout: shown value in accent, gently dimmed */
   color: color-mix(in srgb, var(--accent) 72%, var(--muted));
   font-variant-numeric: tabular-nums;
@@ -333,17 +344,19 @@ code {
 
 /* ---- pickup map ---------------------------------------------------------- */
 
-/* The map spans two columns of the chart grid (auto-placed after the three
-   histograms, beside the heatmap). The SVG scales by viewBox — a fixed
-   rendered height keeps the panel compact; the map centers in its slot. */
-.charts .chart-map { grid-column: span 2; }
+/* The map is the wide left column spanning both chart rows. The SVG fills
+   the slot edge-to-edge: the viewBox is grown on the slack axis (see
+   fitViewBox in map.js) to match the slot aspect, so there is no letterbox
+   band inside the panel — the growth reads as open water. The slot has
+   flex-basis 0 so the map's intrinsic svg height never drives the chart
+   row heights (that would leave a dead band under every chart panel).
+*/
 .chart-map .chart-svg-slot {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  flex: 1 1 0;
+  min-height: 200px;
+  min-width: 0;
 }
-.chart-map .map-svg { width: auto; height: 270px; }
+.chart-map .map-svg { width: 100%; height: 100%; }
 
 .map-borough {
   fill: #131a28;
@@ -367,10 +380,6 @@ code {
   fill: var(--muted);
   font-family: var(--mono);
   font-size: 9px;
-}
-@media (max-width: 900px) {
-  .charts .chart-map { grid-column: auto; }
-  .chart-map .map-svg { height: 320px; }
 }
 
 /* Hover readout: one fixed-height line, never wraps — panel heights are
@@ -444,13 +453,6 @@ code {
 .table-head span:nth-child(n+4),
 .row span:nth-child(n+4) { text-align: right; }
 .row .mono { color: #cdd4de; }
-.table-note {
-  margin: 0;
-  padding: 3px 12px 4px;
-  font-size: 10px;
-  color: var(--muted);
-  border-top: 1px solid var(--line);
-}
 
 .colophon {
   text-align: center;

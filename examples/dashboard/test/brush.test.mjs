@@ -37,14 +37,20 @@ const root = join(here, "..");
 const binPath = join(root, "data", "trips.bin");
 
 // Chart geometry constants, mirrored from src/charts.js.
-const VB_W = 340, VB_H = 104, PLOT_X = 6, PLOT_W = 328;
+const VB_W = 340, VB_H = 104, PLOT_X = 4, PLOT_W = VB_W - PLOT_X - 4;
+const PLOT_Y = 3, PLOT_H = 86;
 const FARE_BINS = 36;
 const FARE_BIN_W = PLOT_W / FARE_BINS;
-const CAT_N = 6, CAT_GAP = 10;
-const CAT_BAR_W = (PLOT_W - CAT_GAP * (CAT_N - 1)) / CAT_N;
+// Category chart: horizontal bars — rows split the plot height, dragging
+// moves along Y.
+const CAT_N = 6;
+const CAT_LBL_W = 58;
+const CAT_ROW_H = PLOT_H / CAT_N;
 const HEAT_Y0 = 3;
-const HEAT_W = VB_W, HEAT_H = HEAT_Y0 + 7 * 11 + 16; // viewBox height of heatmap
-const HEAT_X0 = 24, HEAT_CELL_W = (PLOT_W - 24) / 24, HEAT_CELL_H = 11;
+const HEAT_X0 = 16;
+const HEAT_W = VB_W;
+const HEAT_H = VB_H; // heatmap shares the standard viewBox height
+const HEAT_CELL_W = (VB_W - HEAT_X0 - 6) / 24, HEAT_CELL_H = 12;
 
 test("dashboard brush gestures", async (t) => {
   if (!existsSync(binPath)) {
@@ -128,7 +134,7 @@ test("dashboard brush gestures", async (t) => {
     const boroughChart = chartByTitle("Borough");
     const boroughSvg = boroughChart.querySelector("svg");
     stubRect(boroughSvg);
-    const catX = (b) => PLOT_X + b * (CAT_BAR_W + CAT_GAP) + CAT_BAR_W / 2;
+    const catY = (b) => PLOT_Y + b * CAT_ROW_H + CAT_ROW_H / 2;
 
     const heatChart = chartByTitle("Weekday × hour");
     const heatSvg = heatChart.querySelector("svg");
@@ -363,33 +369,32 @@ test("dashboard brush gestures", async (t) => {
     await t.test("borough span: drag moves the span, edge drag resizes it", async () => {
       await clearAll();
       // Brush span 0..2.
-      ptr(boroughSvg, "pointerdown", catX(0));
-      ptr(boroughSvg, "pointermove", catX(2));
+      ptr(boroughSvg, "pointerdown", 60, catY(0));
+      ptr(boroughSvg, "pointermove", 60, catY(2));
       await settle();
-      ptr(boroughSvg, "pointerup", catX(2));
+      ptr(boroughSvg, "pointerup", 60, catY(2));
       await settle();
       assert.equal(chips().length, 1);
-      const catStep = CAT_BAR_W + CAT_GAP;
-      assert.ok(Math.abs(bandOf(boroughSvg).x - PLOT_X) < 1e-6, "span band starts at category 0");
+      assert.ok(Math.abs(bandOf(boroughSvg).y - PLOT_Y) < 1e-6, "span band starts at category 0");
 
-      // Press inside the span (category 1), drag one category right → 1..3.
-      ptr(boroughSvg, "pointerdown", catX(1));
-      ptr(boroughSvg, "pointermove", catX(2));
+      // Press inside the span (category 1), drag one category down → 1..3.
+      ptr(boroughSvg, "pointerdown", 60, catY(1));
+      ptr(boroughSvg, "pointermove", 60, catY(2));
       await settle();
-      ptr(boroughSvg, "pointerup", catX(2));
+      ptr(boroughSvg, "pointerup", 60, catY(2));
       await settle();
       assert.match(chipText(), /Brooklyn, Queens, Bronx/, "span translated by one category");
-      assert.ok(Math.abs(bandOf(boroughSvg).x - (PLOT_X + catStep)) < 1e-6, "band moved one step right");
+      assert.ok(Math.abs(bandOf(boroughSvg).y - (PLOT_Y + CAT_ROW_H)) < 1e-6, "band moved one row down");
 
-      // Left edge of the band: 2px inside, drag one category left → 0..3.
-      ptr(boroughSvg, "pointerdown", PLOT_X + catStep + 2);
-      ptr(boroughSvg, "pointermove", catX(0));
+      // Top edge of the band: 2px inside, drag one category up → 0..3.
+      ptr(boroughSvg, "pointerdown", 60, PLOT_Y + CAT_ROW_H + 2);
+      ptr(boroughSvg, "pointermove", 60, catY(0));
       await settle();
-      ptr(boroughSvg, "pointerup", catX(0));
+      ptr(boroughSvg, "pointerup", 60, catY(0));
       await settle();
-      assert.match(chipText(), /Manhattan, Brooklyn, Queens/, "left edge dragged to include Manhattan");
-      assert.ok(Math.abs(bandOf(boroughSvg).x - PLOT_X) < 1e-6, "band resized back to category 0");
-      assert.ok(Math.abs(bandOf(boroughSvg).w - (3 * catStep + CAT_BAR_W)) < 1e-6, "band spans categories 0..3");
+      assert.match(chipText(), /Manhattan, Brooklyn, Queens/, "top edge dragged to include Manhattan");
+      assert.ok(Math.abs(bandOf(boroughSvg).y - PLOT_Y) < 1e-6, "band resized back to category 0");
+      assert.ok(Math.abs(bandOf(boroughSvg).h - (4 * CAT_ROW_H)) < 1e-6, "band spans categories 0..3");
       await clearAll();
     });
 

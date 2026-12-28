@@ -170,6 +170,22 @@ function buildDashboard(decoded) {
   };
   // Map geometry: 40×40 lon/lat grid density over the fixed GEO_GRID box.
   const fullCells = geoBinCounts(cols, null, GEO_GRID);
+  // Map viewbox: the TIGHT data extent — the trips' own lat/lon bbox plus a
+  // small margin — not a fixed city frame. One pass over the columns.
+  const mapExtent = (() => {
+    let lat0 = Infinity, lat1 = -Infinity, lon0 = Infinity, lon1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const la = cols.lat[i];
+      const lo = cols.lon[i];
+      if (la < lat0) lat0 = la;
+      if (la > lat1) lat1 = la;
+      if (lo < lon0) lon0 = lo;
+      if (lo > lon1) lon1 = lo;
+    }
+    const padLat = (lat1 - lat0) * 0.04;
+    const padLon = (lon1 - lon0) * 0.04;
+    return { lon0: lon0 - padLon, lat0: lat0 - padLat, lon1: lon1 + padLon, lat1: lat1 + padLat };
+  })();
 
   // ---- the crossfilter core: one signal, five computeds --------------------
   const filters = signal({ ...EMPTY_FILTERS });
@@ -325,6 +341,7 @@ function buildDashboard(decoded) {
       })}
       ${createGeoMap({
         title: "Pickup map",
+        extent: mapExtent,
         full: fullCells,
         filtered: geoCounts,
         selected: geoSel,
@@ -473,9 +490,6 @@ function buildDashboard(decoded) {
       <div class="table-scroll" data-scroll>
         <div class="table-canvas" style=${spacerHeight}>${rows}</div>
       </div>
-      <p class="table-note">
-        virtualized — only the visible rows of the filtered set exist in the DOM
-      </p>
     </div>
   `;
 
