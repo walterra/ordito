@@ -28,11 +28,13 @@ SVG.
 ## Run it
 
 ```sh
+pnpm install                     # repo root — test-only devDeps live here
 node scripts/generate-data.ts   # deterministic 200k trips → data/trips.bin (~7.6 MiB)
 node server.mjs                 # → http://localhost:4173  (PORT=… to override)
 ```
 
-Tests (from the repo root):
+Tests (from the repo root; `examples/dashboard` is a workspace package so
+`@orditojs/core` and `jsdom` resolve):
 
 ```sh
 node --test examples/dashboard/test/*.test.mjs
