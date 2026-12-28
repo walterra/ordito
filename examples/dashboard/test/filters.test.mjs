@@ -55,6 +55,8 @@ function toCols(c) {
     distance: Float32Array.from(c.distance),
     duration: Float32Array.from(c.duration),
     fare: Float32Array.from(c.fare),
+    lat: Float32Array.from(c.lat),
+    lon: Float32Array.from(c.lon),
   };
 }
 
@@ -98,7 +100,16 @@ test("generate → encodeTable → decodeTable roundtrip preserves 200k rows", (
   }
   // Zero-copy: numeric columns are views into the single decode buffer.
   assert.equal(gotFare.buffer, gotHour.buffer);
-  assert.ok(encoded.byteLength < 12 * 1024 * 1024, "dataset stays a few MB");
+  // The geo columns ride the same float32 path.
+  const gotLat = decoded.column("lat").values;
+  const gotLon = decoded.column("lon").values;
+  assert.ok(gotLat instanceof Float32Array, "lat decodes as float32");
+  assert.equal(gotLat.buffer, gotFare.buffer, "lat shares the decode buffer");
+  for (const i of [0, 12_345, N - 1]) {
+    assert.ok(Math.abs(gotLat[i] - columns.lat[i]) < 1e-4);
+    assert.ok(Math.abs(gotLon[i] - columns.lon[i]) < 1e-4);
+  }
+  assert.ok(encoded.byteLength < 14 * 1024 * 1024, "dataset stays a few MB");
 });
 
 test("encode → decode → encode is byte-stable", () => {
@@ -109,6 +120,8 @@ test("encode → decode → encode is byte-stable", () => {
     fare: decoded.column("fare").values,
     duration: decoded.column("duration").values,
     distance: decoded.column("distance").values,
+    lat: decoded.column("lat").values,
+    lon: decoded.column("lon").values,
   });
   const b = new Uint8Array(
     encodeTable(
@@ -124,6 +137,8 @@ test("encode → decode → encode is byte-stable", () => {
           { name: "distance", values: cols2.distance },
           { name: "duration", values: cols2.duration },
           { name: "fare", values: cols2.fare },
+          { name: "lat", values: cols2.lat },
+          { name: "lon", values: cols2.lon },
         ],
         N,
       ),
@@ -368,4 +383,55 @@ test("per-dimension crossfilter recompute (5 passes) stays under 50ms", () => {
   const total = performance.now() - t0;
   assert.ok(total < 50, `5 chart passes took ${total.toFixed(2)}ms`);
   console.log(`    5 crossfilter passes: ${total.toFixed(2)}ms`);
+});
+// ---------------------------------------------------------------------------
+// Geo columns (pickup lat/lon): zone model, determinism, correlations.
+// ---------------------------------------------------------------------------
+
+test("geo columns are deterministic across generations", () => {
+  const again = genTrips(N, 42);
+  assert.deepEqual(again.lat, columns.lat);
+  assert.deepEqual(again.lon, columns.lon);
+});
+
+test("every pickup sits inside the NYC metro bounding box", () => {
+  for (let i = 0; i < N; i += 97) {
+    assert.ok(columns.lat[i] > 40.5 && columns.lat[i] < 41.0, `lat[${i}]=${columns.lat[i]}`);
+    assert.ok(columns.lon[i] > -74.15 && columns.lon[i] < -73.6, `lon[${i}]=${columns.lon[i]}`);
+  }
+});
+
+test("airport trips hug the JFK / LGA field coordinates", () => {
+  let jfk = 0, jfkNear = 0, lga = 0, lgaNear = 0;
+  for (let i = 0; i < N; i++) {
+    if (columns.borough[i] === 4) {
+      jfk++;
+      if (Math.abs(columns.lat[i] - 40.644) < 0.02 && Math.abs(columns.lon[i] + 73.782) < 0.02) jfkNear++;
+    } else if (columns.borough[i] === 5) {
+      lga++;
+      if (Math.abs(columns.lat[i] - 40.775) < 0.02 && Math.abs(columns.lon[i] + 73.872) < 0.02) lgaNear++;
+    }
+  }
+  assert.ok(jfk > 0 && lga > 0);
+  assert.equal(jfkNear / jfk, 1, "all JFK pickups within 2km of the field");
+  assert.equal(lgaNear / lga, 1, "all LGA pickups within 2km of the field");
+});
+
+test("rush hour skews Manhattan pickups toward Midtown / Downtown", () => {
+  const near = (i, lat0, lon0) =>
+    Math.abs(columns.lat[i] - lat0) < 0.012 && Math.abs(columns.lon[i] - lon0) < 0.012;
+  let rush = 0, rushCore = 0, off = 0, offCore = 0;
+  for (let i = 0; i < N; i++) {
+    if (columns.borough[i] !== 0) continue; // Manhattan only
+    const wd = Math.floor(columns.ts[i] / 86_400) % 7; // 2026-11-01 is a Sunday
+    const weekend = wd === 0 || wd === 6;
+    const h = columns.hour[i];
+    const isRush = !weekend && ((h >= 7 && h <= 9) || (h >= 16 && h <= 19));
+    const core = near(i, 40.754, -73.985) || near(i, 40.708, -74.009); // Midtown | Downtown
+    if (isRush) { rush++; rushCore += core ? 1 : 0; } else { off++; offCore += core ? 1 : 0; }
+  }
+  const rushShare = rushCore / rush;
+  const offShare = offCore / off;
+  assert.ok(rushShare > offShare + 0.05,
+    `rush share ${(rushShare * 100).toFixed(1)}% should clearly beat off-peak ${(offShare * 100).toFixed(1)}%`);
 });

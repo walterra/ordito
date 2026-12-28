@@ -6,7 +6,8 @@
  * with a seeded PRNG (mulberry32, seed 42) so every run — and every test —
  * produces byte-identical data. The generator deliberately bakes in
  * correlations (rush-hour demand, congestion, airport fares, weekend
- * nightlife) so cross-filtering the dashboard *reveals structure*.
+ * nightlife, geographic pickup zones) so cross-filtering the dashboard
+ * *reveals structure*.
  *
  * Output: `data/trips.bin`, an ordito IPC buffer (encodeTable) that the
  * browser app decodes with decodeTable() into zero-copy typed-array columns.
@@ -25,7 +26,7 @@ export const TRIP_COUNT = 200_000;
 export const SEED = 42;
 
 /** Columns encoded as float32 on the wire (half the bytes, plenty precise). */
-export const FLOAT32_COLUMNS = ["distance", "duration", "fare"] as const;
+export const FLOAT32_COLUMNS = ["distance", "duration", "fare", "lat", "lon"] as const;
 
 /** Borough ids and labels. Ids 4 and 5 are the airport boroughs. */
 export const BOROUGHS = [
@@ -39,6 +40,65 @@ export const BOROUGHS = [
 
 /** Payment method ids and labels. */
 export const PAYMENTS = ["Card", "Cash", "Split", "Other"] as const;
+
+/**
+ * A pickup-zone centroid inside a borough, with its demand weight per hour
+ * band: `[base, rush, nightlife]`. "rush" is a weekday 07–09 / 16–19 peak;
+ * "nightlife" is a weekend evening/late-night hour (20:00–04:59). Weights are
+ * normalized within the borough, so the same borough can be Midtown-heavy on
+ * rush hour and nightlife-heavy after dark.
+ */
+interface Zone {
+  readonly lat: number;
+  readonly lon: number;
+  readonly w: readonly [number, number, number];
+}
+
+/**
+ * Hand-picked, plausible NYC pickup zones per borough (ids 0–5). Airports
+ * (ids 4/5) are single zones pinned to the field centroids; the rest are 3–5
+ * clusters with band-shifted weights. Coordinates are degrees (WGS84).
+ */
+export const ZONES: readonly (readonly Zone[])[] = [
+  // 0 — Manhattan: Midtown / Downtown / UES / Upper West clusters.
+  // Rush hour leans Midtown + Downtown; nightlife leans the UWS.
+  [
+    { lat: 40.754, lon: -73.985, w: [0.3, 0.42, 0.2] }, // Midtown
+    { lat: 40.708, lon: -74.009, w: [0.22, 0.32, 0.08] }, // Downtown / FiDi
+    { lat: 40.769, lon: -73.957, w: [0.18, 0.12, 0.18] }, // Upper East Side
+    { lat: 40.787, lon: -73.96, w: [0.3, 0.14, 0.54] }, // Upper West Side
+  ],
+  // 1 — Brooklyn: Downtown Brooklyn / Williamsburg / Park Slope.
+  [
+    { lat: 40.693, lon: -73.986, w: [0.3, 0.4, 0.14] }, // Downtown Brooklyn
+    { lat: 40.714, lon: -73.955, w: [0.22, 0.14, 0.48] }, // Williamsburg
+    { lat: 40.673, lon: -73.98, w: [0.26, 0.24, 0.22] }, // Park Slope
+  ],
+  // 2 — Queens: JFK-adjacent + LGA-adjacent + two residential clusters.
+  [
+    { lat: 40.652, lon: -73.797, w: [0.24, 0.22, 0.14] }, // JFK-adjacent
+    { lat: 40.762, lon: -73.88, w: [0.24, 0.26, 0.1] }, // LGA-adjacent
+    { lat: 40.764, lon: -73.923, w: [0.16, 0.14, 0.36] }, // Astoria
+    { lat: 40.719, lon: -73.845, w: [0.36, 0.38, 0.4] }, // Forest Hills
+  ],
+  // 3 — Bronx: Yanks / Grand Concourse / South Bronx.
+  [
+    { lat: 40.829, lon: -73.917, w: [0.2, 0.26, 0.22] }, // Yankee Stadium
+    { lat: 40.843, lon: -73.9, w: [0.34, 0.32, 0.3] }, // Grand Concourse
+    { lat: 40.812, lon: -73.908, w: [0.46, 0.42, 0.48] }, // South Bronx
+  ],
+  // 4 — JFK airport (single tight zone at the field).
+  [{ lat: 40.644, lon: -73.782, w: [1, 1, 1] }],
+  // 5 — LGA airport.
+  [{ lat: 40.775, lon: -73.872, w: [1, 1, 1] }],
+];
+
+/** Hour-band index of a (weekday, hour) pair: 0 base, 1 rush, 2 nightlife. */
+function hourBand(isWeekend: boolean, hour: number): 0 | 1 | 2 {
+  if (!isWeekend && isRushHour(hour)) return 1;
+  if (isWeekend && (hour >= 20 || hour < 5)) return 2;
+  return 0;
+}
 
 /** Start of the 30-day window: Sunday 2026-11-01 00:00 UTC (epoch seconds). */
 export const START_EPOCH_SEC = Math.floor(Date.UTC(2026, 10, 1) / 1000);
@@ -69,6 +129,8 @@ export interface TripColumns {
   readonly distance: number[];
   readonly duration: number[];
   readonly fare: number[];
+  readonly lat: number[];
+  readonly lon: number[];
 }
 
 /** Per-hour demand weights. Weekdays have morning + evening peaks; weekends
@@ -126,7 +188,10 @@ function isRushHour(hour: number): boolean {
  *   (+ airport surcharge), faster average speed (highways), more passengers
  *   and card-heavy payment;
  * - fares are distance + time based (log-normal distance, congestion-modulated
- *   speed), so fare/distance/duration all correlate but are not redundant.
+ *   speed), so fare/distance/duration all correlate but are not redundant;
+ * - pickup `lat`/`lon` are demand-weighted zone centroids per borough with
+ *   seeded Gaussian jitter: airport trips hug the JFK/LGA field coordinates,
+ *   and rush hour shifts Manhattan pickups toward Midtown/Downtown.
  */
 export function genTrips(count = TRIP_COUNT, seed = SEED): TripColumns {
   const rand = mulberry32(seed);
@@ -141,6 +206,8 @@ export function genTrips(count = TRIP_COUNT, seed = SEED): TripColumns {
   const distance: number[] = [];
   const duration: number[] = [];
   const fare: number[] = [];
+  const lat: number[] = [];
+  const lon: number[] = [];
 
   const weekdayDemandCum = cumulative(WEEKDAY_DEMAND);
   const weekendDemandCum = cumulative(WEEKEND_DEMAND);
@@ -149,6 +216,10 @@ export function genTrips(count = TRIP_COUNT, seed = SEED): TripColumns {
   const airportPassengersCum = cumulative([0.34, 0.3, 0.19, 0.11, 0.06]);
   const normalPaymentCum = cumulative([0.72, 0.19, 0.05, 0.04]);
   const airportPaymentCum = cumulative([0.88, 0.05, 0.05, 0.02]);
+  // Zone weight cums per borough × hour band, precomputed once.
+  const zoneCums = ZONES.map((zones) =>
+    [0, 1, 2].map((band) => cumulative(zones.map((z) => z.w[band]))),
+  );
 
   for (let i = 0; i < count; i++) {
     // --- when: day, then hour from the demand-weighted distribution --------
@@ -202,6 +273,20 @@ export function genTrips(count = TRIP_COUNT, seed = SEED): TripColumns {
       rand(),
     );
 
+    // --- where exactly: demand-weighted zone in the borough + seeded jitter --
+    // Airports get tight jitter around the field; city zones get street-level
+    // spread. Band-shifted weights make rush hour lean Midtown/Downtown.
+    const zones = ZONES[b]!;
+    const band = hourBand(isWeekend, h);
+    const z = pickWeighted(zoneCums[b]![band]!, rand());
+    // ~600m street-level spread for city zones (tight enough that cluster
+    // blobs stay organic on the 40×40 grid without bleeding into the
+    // rivers), tight at the airports.
+    const sigma = airport ? 0.0016 : 0.0055;
+    const zone = zones[z]!;
+    lat.push(zone.lat + gauss(rand) * sigma);
+    lon.push(zone.lon + gauss(rand) * sigma * 1.25);
+
     ts.push(START_EPOCH_SEC + d * 86400 + h * 3600 + minute * 60 + second);
     day.push(d);
     hour.push(h);
@@ -214,7 +299,7 @@ export function genTrips(count = TRIP_COUNT, seed = SEED): TripColumns {
     fare.push(f);
   }
 
-  return { ts, day, hour, weekday, borough, passengers, payment, distance, duration, fare };
+  return { ts, day, hour, weekday, borough, passengers, payment, distance, duration, fare, lat, lon };
 }
 
 /** Encode generated columns to an ordito IPC ArrayBuffer (float32 metrics). */
@@ -230,6 +315,8 @@ export function encodeTrips(columns: TripColumns): ArrayBuffer {
     distance: columns.distance,
     duration: columns.duration,
     fare: columns.fare,
+    lat: columns.lat,
+    lon: columns.lon,
   });
   return encodeTable(t, { float32: [...FLOAT32_COLUMNS] });
 }

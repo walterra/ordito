@@ -47,7 +47,9 @@ node --test examples/dashboard/test/*.test.mjs
 
 Columns: `ts` (epoch seconds), `day`, `hour`, `weekday`, `borough`
 (Manhattan/Brooklyn/Queens/Bronx/JFK/LGA), `passengers`, `payment`
-(Card/Cash/Split/Other), `distance` km, `duration` min, `fare` USD.
+(Card/Cash/Split/Other), `distance` km, `duration` min, `fare` USD,
+`lat`/`lon` pickup coordinates (degrees, float32) drawn from
+hand-picked per-borough zone centroids with seeded Gaussian jitter.
 
 The correlations are the point — cross-filtering *reveals structure*:
 
@@ -62,6 +64,13 @@ The correlations are the point — cross-filtering *reveals structure*:
   payment. Filter borough → JFK and mean fare jumps.
 - **Fare model** — `$2.50 + $2.60/km + $0.35/min` + surcharges: fare, distance
   and duration correlate but stay independently filterable.
+- **Pickup geography** — each borough's pickups cluster around 3–5 zone
+  centroids (Midtown/UES/Downtown in Manhattan; Downtown Brooklyn +
+  Williamsburg; JFK/LGA-adjacent + residential in Queens; Yanks + Grand
+  Concourse + South Bronx), with rush-hour demand shifting Manhattan toward
+  Midtown/Downtown and weekend nights toward Williamsburg/Astoria. Airport
+  pickups hug the JFK/LGA field coordinates. Brush a rectangle on the map to
+  cross-filter by lat/lon box.
 
 ## Charts & filters
 
