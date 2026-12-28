@@ -39,11 +39,13 @@ const DIST_DIR = new URL("../dist/", import.meta.url);
 const DIST_DTS = new URL("../dist/index.d.ts", import.meta.url);
 
 /**
- * The public type surface of @orditojs/ui-components as of the #115 change
- * (the chat parts model — ChatMessagePart and its four part variants —
- * joined the barrel; before that, FieldControlAttributes from #94 joined
- * alongside the chat-kit handle types from #77). Deletions and renames of
- * these names must update this list on purpose.
+ * The public type surface of @orditojs/ui-components as of the #65 change
+ * (the virtualized messageList — MessageListViewport and
+ * MessageListVirtualOptions joined the barrel; before that, the chat parts
+ * model from #115 — ChatMessagePart and its four part variants — joined the
+ * barrel; earlier still, FieldControlAttributes from #94 joined alongside
+ * the chat-kit handle types from #77). Deletions and renames of these names
+ * must update this list on purpose.
  */
 const REQUIRED_TYPE_EXPORTS = [
   "BadgeOptions",
@@ -64,6 +66,8 @@ const REQUIRED_TYPE_EXPORTS = [
   "FieldControlAttributes",
   "FieldOptions",
   "FieldType",
+  "MessageListViewport",
+  "MessageListVirtualOptions",
   "ModalOptions",
   "NavbarItem",
   "NavbarOptions",
