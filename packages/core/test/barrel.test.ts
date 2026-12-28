@@ -8,7 +8,7 @@
  * deep-import workaround (the exports map only exposes "." and
  * "./testing").
  *
- * Two checks, both requiring a prior build (the repo's `pnpm test` runs
+ * Three checks, all requiring a prior build (the repo's `pnpm test` runs
  * `pnpm -r build` first; fails loudly if dist is absent):
  *
  * 1. Declaration↔runtime drift: every value-level name in dist/index.d.ts
@@ -23,13 +23,23 @@
  *    surface as of the #66 fix, so any later silent removal or rename of
  *    a public export fails the build. Removing or renaming a public
  *    export is allowed — it must then be a deliberate edit to this list.
+ *
+ * 3. Type-export drift guard (the #71 class): checks 1 and 2 only pin
+ *    VALUE exports; a `type` export missing from the barrel disappears
+ *    from both dist outputs together and consumers get TS2305 with no
+ *    legal deep-import workaround. REQUIRED_TYPE_EXPORTS pins the public
+ *    type surface as of the #71 fix (mirroring REQUIRED_EXPORTS), and
+ *    the data-module check derives the same guarantee from dist/data/*.d.ts:
+ *    every type declared in a data public module must be re-exported by
+ *    the top-level index.d.ts.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 const DIST_DTS = new URL("../dist/index.d.ts", import.meta.url);
 const DIST_JS = new URL("../dist/index.js", import.meta.url);
+const DIST_DATA_DIR = new URL("../dist/data/", import.meta.url);
 
 /**
  * The public value surface of @orditojs/core (every runtime export of
@@ -104,6 +114,118 @@ const REQUIRED_EXPORTS = [
   "virtualKeyed",
   "windowedQuery",
   "withCollector",
+];
+
+/**
+ * The public TYPE surface of @orditojs/core: every `type X` entry in the
+ * export clauses of dist/index.d.ts as of the #71 fix. Type-only names
+ * cannot be pinned at runtime (they do not exist there), so this list is
+ * checked against the parsed type-export set of dist/index.d.ts.
+ *
+ * To update deliberately: add the `type X` to the matching export clause
+ * in src/index.ts (the exports map only exposes "." and "./testing", so
+ * a type missing from the barrel is unnameable by consumers), then
+ * re-sort and paste the full type list back here. Removing or renaming a
+ * public type is allowed — it must then be a deliberate edit to this
+ * list, in the same commit.
+ */
+const REQUIRED_TYPE_EXPORTS = [
+  "AdaptedComponent",
+  "AdapterOptions",
+  "ArrayFieldApi",
+  "ArrayItemApi",
+  "ArraySchema",
+  "BooleanSchema",
+  "BoundaryParse",
+  "BoundaryParseResult",
+  "Collector",
+  "ColumnView",
+  "Computed",
+  "CreateFormOptions",
+  "Effect",
+  "ElementNode",
+  "EncodeOptions",
+  "ErrorBoundaryOptions",
+  "ErrorBoundaryResult",
+  "EventStreamHandle",
+  "EventStreamHandlers",
+  "EventStreamOptions",
+  "ExternalComponent",
+  "ExternalRenderer",
+  "FieldApi",
+  "FieldApiFor",
+  "FieldAsyncValidator",
+  "FormApi",
+  "Grid",
+  "GridColumnDef",
+  "GridFilter",
+  "GridOptions",
+  "GridRow",
+  "GridWindowed",
+  "IslandDefinition",
+  "IslandMountResult",
+  "Issue",
+  "KeyOptions",
+  "LazyBoundary",
+  "LazyComponent",
+  "LazyLoader",
+  "LazyModule",
+  "LazyOptions",
+  "LazyState",
+  "LazyStatus",
+  "MountIslandsOptions",
+  "Mutation",
+  "MutationOptions",
+  "NumberSchema",
+  "ObjectFieldApi",
+  "ObjectItemApi",
+  "ObjectSchema",
+  "OptimisticContext",
+  "OverlayAlign",
+  "OverlayMeasurement",
+  "OverlayOptions",
+  "OverlayPlacement",
+  "OverlayPosition",
+  "OverlayResult",
+  "OverlaySide",
+  "ParseCacheStats",
+  "PortalOptions",
+  "PortalResult",
+  "Program",
+  "Query",
+  "Rect",
+  "Resource",
+  "ResourceKeyPrefix",
+  "ResourceOptions",
+  "ResourceState",
+  "ResourceStatus",
+  "Result",
+  "SSEParser",
+  "SSEvent",
+  "ScalarItemApi",
+  "Schema",
+  "Scope",
+  "Signal",
+  "SlotNode",
+  "SortDirection",
+  "SortState",
+  "Stream",
+  "StreamOptions",
+  "StreamStatus",
+  "StringSchema",
+  "SubmitResult",
+  "Surface",
+  "SurfaceOptions",
+  "Table",
+  "TemplateResult",
+  "TextNode",
+  "Trace",
+  "Versioned",
+  "Viewport",
+  "VirtualOptions",
+  "VirtualSource",
+  "WakeCase",
+  "WindowedSource",
 ];
 
 /** Regex group accessor: match groups are `string | undefined` under noUncheckedIndexedAccess. */
@@ -235,5 +357,67 @@ test("barrel-drift guard: the pinned public surface is all still exported at run
       `REQUIRED_EXPORTS in test/barrel.test.ts; otherwise restore the export ` +
       `in src/index.ts (this is the #66 failure mode: typechecks, crashes at ` +
       `runtime).`
+  );
+});
+
+test("type-drift guard: every pinned public type is exported from dist/index.d.ts", () => {
+  assert.ok(
+    existsSync(DIST_DTS),
+    "dist/index.d.ts must exist — run the build first " +
+      "(`pnpm --filter @orditojs/core build`)"
+  );
+
+  const { types } = parseDts(readFileSync(DIST_DTS, "utf8"));
+  assert.ok(
+    types.length > 0,
+    "parsed no type-only exports from dist/index.d.ts — did the build output change shape?"
+  );
+
+  const missing = REQUIRED_TYPE_EXPORTS.filter((name) => !types.includes(name));
+  assert.deepEqual(
+    missing,
+    [],
+    "public type-surface regression: " +
+      missing.join(", ") +
+      " missing from the type exports of dist/index.d.ts. Consumers cannot " +
+      "name a type the barrel does not re-export (TS2305, and the exports " +
+      "map exposes no legal deep import) — this is the #71 failure mode: " +
+      "Grid.windowed returned a GridWindowed no consumer could annotate. If " +
+      "this removal is intentional, update REQUIRED_TYPE_EXPORTS in " +
+      "test/barrel.test.ts; otherwise add the `type X` to the matching " +
+      "export clause in src/index.ts."
+  );
+});
+
+test("type-drift guard: every type declared in dist/data/*.d.ts is re-exported by index.d.ts", () => {
+  assert.ok(
+    existsSync(DIST_DTS) && existsSync(DIST_DATA_DIR),
+    "dist/index.d.ts and dist/data/ must exist — run the build first " +
+      "(`pnpm --filter @orditojs/core build`)"
+  );
+
+  const { types: topLevelTypes } = parseDts(readFileSync(DIST_DTS, "utf8"));
+
+  const dataDtsFiles = readdirSync(DIST_DATA_DIR).filter((f) => f.endsWith(".d.ts"));
+  assert.ok(dataDtsFiles.length > 0, "no dist/data/*.d.ts found — did the build output move?");
+
+  const missing: string[] = [];
+  for (const file of dataDtsFiles) {
+    const { types: moduleTypes } = parseDts(
+      readFileSync(new URL(file, DIST_DATA_DIR), "utf8")
+    );
+    for (const name of moduleTypes) {
+      if (!topLevelTypes.includes(name)) missing.push(`${file}: ${name}`);
+    }
+  }
+  assert.deepEqual(
+    missing,
+    [],
+    "data-module type drift: " +
+      missing.join(", ") +
+      " declared in a dist/data module but not re-exported from the " +
+      "top-level index.d.ts. Every public type of the data modules " +
+      "(grid/table/query) must be nameable by consumers (see #71). Add the " +
+      "`type X` to the matching export clause in src/index.ts."
   );
 });
