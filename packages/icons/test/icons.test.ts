@@ -99,7 +99,8 @@ test("defaults: size 1em inline style, currentColor stroke, 1.5 stroke-width", (
   const env = setup();
   mount(CheckIcon(), env.host);
   const svg = env.svg();
-  assert.equal(svg.getAttribute("style"), "width: 1em; height: 1em");
+  // CSSOM writes serialize with a trailing ";" — see the CSP note in core's dom/template.ts.
+  assert.equal(svg.getAttribute("style"), "width: 1em; height: 1em;");
   assert.equal(svg.getAttribute("stroke"), "currentColor");
   assert.equal(svg.getAttribute("stroke-width"), "1.5");
 });
@@ -108,14 +109,14 @@ test("size (px number and CSS length), color and stroke are applied", () => {
   const env = setup();
   mount(CheckIcon({ size: 24, color: "#e11d48", stroke: 2 }), env.host);
   let svg = env.svg();
-  assert.equal(svg.getAttribute("style"), "width: 24px; height: 24px");
+  assert.equal(svg.getAttribute("style"), "width: 24px; height: 24px;");
   assert.equal(svg.getAttribute("stroke"), "#e11d48");
   assert.equal(svg.getAttribute("stroke-width"), "2");
 
   const cssEnv = setup();
   mount(CheckIcon({ size: "2em", class: "icon-check" }), cssEnv.host);
   const cssSvg = cssEnv.svg();
-  assert.equal(cssSvg.getAttribute("style"), "width: 2em; height: 2em");
+  assert.equal(cssSvg.getAttribute("style"), "width: 2em; height: 2em;");
   assert.equal(cssSvg.getAttribute("class"), "icon-check");
 });
 
@@ -130,7 +131,7 @@ test("options may arrive as a thunk, evaluated once at call time", () => {
     env.host,
   );
   assert.equal(calls, 1);
-  assert.equal(env.svg().getAttribute("style"), "width: 8px; height: 8px");
+  assert.equal(env.svg().getAttribute("style"), "width: 8px; height: 8px;");
 });
 
 // --- reactive options -------------------------------------------------------
@@ -140,7 +141,7 @@ test("signal-driven size resizes reactively — exactly one effect wakes", async
   const size = signal(16);
   mount(CheckIcon({ size }), env.host);
   await settle();
-  assert.equal(env.svg().getAttribute("style"), "width: 16px; height: 16px");
+  assert.equal(env.svg().getAttribute("style"), "width: 16px; height: 16px;");
 
   const trace = startTracing();
   trace.reset();
@@ -148,7 +149,7 @@ test("signal-driven size resizes reactively — exactly one effect wakes", async
   await settle();
   // Only the size binding's effect ran — nothing else in the tree woke.
   assert.equal(trace.effectRuns(), 1);
-  assert.equal(env.svg().getAttribute("style"), "width: 32px; height: 32px");
+  assert.equal(env.svg().getAttribute("style"), "width: 32px; height: 32px;");
   trace.stop();
 });
 
@@ -238,7 +239,7 @@ test("renderToString serializes icons (SSR-safe)", () => {
   assert.match(markup, /<svg[^>]*viewBox="0 0 24 24"/);
   assert.match(markup, /role="img"/);
   assert.match(markup, /<title>Check<\/title>/);
-  assert.match(markup, /style="width: 20px; height: 20px"/);
+  assert.match(markup, /style="width: 20px; height: 20px;?"/);
 
   const decorative = renderToString(TrashIcon());
   assert.match(decorative, /aria-hidden="true"/);
