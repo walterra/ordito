@@ -32,7 +32,13 @@
 export { button, type ButtonOptions, type ButtonVariant } from "./button.ts";
 export { modal, type ModalOptions } from "./modal.ts";
 export { dropdown, type DropdownOptions, type DropdownItem } from "./dropdown.ts";
-export { popover, type PopoverOptions } from "./popover.ts";
+export {
+  popover,
+  type PopoverOptions,
+  type PopoverAnchorOptions,
+  type PopoverTriggerOptions,
+  type PopoverDismissOptions,
+} from "./popover.ts";
 export { tabs, type TabsOptions, type Tab } from "./tabs.ts";
 export { badge, type BadgeOptions, type BadgeTone } from "./badge.ts";
 export {

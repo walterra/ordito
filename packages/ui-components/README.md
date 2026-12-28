@@ -93,12 +93,32 @@ An overlay-anchored menu on core's `overlay()` (the #12 positioning work):
 - all geometry goes through overlay's injectable `measure` seam — tests and
   non-visual contexts can inject recorded rects
 
-### `popover({ anchor, content, placement?, gap?, padding?, class?, measure? })`
+### `popover({ anchor, content, ... })` — anchor mode
 
 A thin convenience over core's `overlay()`: portals `content` and pins it to `anchor`
 with collision flipping and scroll/resize repositioning. Returns the `OverlayResult`
 handle (`element`, `position()`, `dispose()`), because a popover is anchored and
-positioned imperatively.
+positioned imperatively. Optional `placement`, `gap`, `padding`, `class`, `measure`,
+and — since the overlay grew dismissal (#93) — `dismissOnOutsideClick`, `dismissOnEscape`,
+`onDismiss`, `isTargetOutside`, `stopEscape`, all forwarded to core's `overlay()` and
+**off by default**: the caller reacts to `onDismiss` (dispose the handle, flip a signal).
+
+### `popover({ open, onClose, label, content })` — trigger mode (#99)
+
+No `anchor`: the kit renders its own trigger button (`aria-haspopup="dialog"`, reactive
+`aria-expanded`) anchored to the overlay, driven by a caller-owned `open` signal — the
+`dropdown()` contract. Returns a `TemplateResult`, so it composes inside any template,
+including keyed/virtualized lists: the trigger/overlay pair is captured per call, so
+every row gets its own anchor, and a removed row's overlay dies with it.
+
+- `content`: a factory (`() => html`...``) or a single-use `TemplateResult` — a portal
+  *moves* a template's nodes, so a plain template feeds one open and errors on a second
+- dismissal is **on by default** here (a popover's job is ephemeral content; #93's
+  gestures are what every consumer was hand-rolling): outside `mousedown` and Escape
+  both call `onClose` (close your signal there, like `dropdown()` does), and the
+  built-in trigger is excluded from the outside test so its click toggles instead of
+  dismiss-then-reopen. Opt out per instance with `dismissOnOutsideClick: false` /
+  `dismissOnEscape: false`.
 
 ### `tabs({ tabs, active, class? })`
 
@@ -171,12 +191,14 @@ A minimal `<nav>`: brand link plus a flat list of `NavbarItem`s
 
 The kit is dogfooded by its own tests with `@orditojs/core/testing` (`render`,
 `userEvent`, `settle`) over jsdom — modal focus trap/escape/restore, dropdown keyboard
-selection and overlay positioning through the measurement seam, tabs arrow-key
+selection and overlay positioning through the measurement seam, popover dismissal and
+trigger-mode anchors in keyed lists, tabs arrow-key
 navigation, reactive field errors, and `renderToString` SSR safety (the module graph
 touches no DOM at import time).
 
 ## SSR
 
-Every component except `popover` (which is imperative by design) is SSR-safe: no
-module-level DOM access, and static renders serialize through core's
-`renderToString`. Stateful components render their closed states server-side.
+Every component is SSR-safe — including `popover()`'s trigger mode, which renders its
+closed state server-side; only anchor mode is client-only by design (it positions
+against an existing element). No module-level DOM access, and static renders
+serialize through core's `renderToString`.
