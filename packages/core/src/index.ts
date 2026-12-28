@@ -193,12 +193,16 @@ export {
   createGrid,
   type Grid,
   type GridColumnDef,
+  type GridFilter,
+  type GridGroupBy,
+  type GridGroupItem,
   type GridOptions,
   type GridRow,
+  type GridRowItem,
   type GridWindowed,
+  type GridWindowedItem,
   type SortState,
   type SortDirection,
-  type GridFilter,
 } from "./data/grid.ts";
 
 // React interop bridges

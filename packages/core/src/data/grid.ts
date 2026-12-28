@@ -36,6 +36,22 @@
  * directly: without a sort, the underlying plan short-circuits and only
  * the visible slice is materialized; with a sort, the sorted set is
  * materialized once and sliced (inherent to sorting).
+ *
+ * Grouping (#100): `groupBy: { column, aggregate? }` turns
+ * {@link Grid.windowed} items into a discriminated union —
+ * {@link GridGroupItem} headers and {@link GridRowItem} rows
+ * ({@link GridWindowedItem}). Group ORDER follows the (filtered, sorted)
+ * set: a group first appears at its first member's position, and its
+ * members are that group's sorted rows. A group's key is
+ * `String(groupColumnValue)` (the same derivation decides membership,
+ * so keys are unique per group by construction) — stable across sort
+ * changes. `aggregate(rows)` computes the header label from the group's
+ * rows; without it the label is the group's raw column value. Group
+ * headers participate in `count()`/`slice()`, so virtualization windows
+ * them exactly like rows. Collapse: `toggleGroup(key)` collapses a group
+ * to its header alone (`collapsedGroups` tracks the collapsed keys).
+ * Without `groupBy`, `windowed` items are exactly the plain {@link GridRow}s
+ * of the ungrouped grid — grouping is purely additive.
  */
 import { computed, signal, untrack, type Computed, type Signal } from "../kernel/signal.ts";
 import { query, type Query } from "./query.ts";
@@ -80,6 +96,23 @@ export interface GridColumnDef {
   readonly filterable?: boolean;
 }
 
+/**
+ * Grouping configuration: group rows by a column, optionally deriving a
+ * header label per group. `column` must name a column def of the grid
+ * (the group column always stays in the grouped windowed projection,
+ * even if hidden). Group membership and keys are decided by
+ * `String(row[column])` — values that stringify identically share a
+ * group. Without `aggregate`, a group's label is its raw column value
+ * (of its first member); with it, `aggregate(groupRows)` computes the
+ * label from the group's (sorted) rows.
+ */
+export interface GridGroupBy {
+  /** Column id to group by — must be a column def of the grid. */
+  readonly column: string;
+  /** Computes the header label from a group's sorted member rows. */
+  readonly aggregate?: (rows: readonly GridRow[]) => unknown;
+}
+
 /** Options for {@link createGrid}. */
 export interface GridOptions {
   /** `"multi"` (default) keeps every toggled row selected; `"single"`
@@ -88,24 +121,61 @@ export interface GridOptions {
   /** Name of the hidden row-id column appended to the source (default
    * `"$rowId"`). Must not collide with a source column name. */
   readonly idColumn?: string;
+  /** Group rows by a column (#100). When present, {@link Grid.windowed}
+   *  emits {@link GridWindowedItem}s (group headers + rows); when absent
+   *  its items are exactly the plain {@link GridRow}s. */
+  readonly groupBy?: GridGroupBy;
 }
 
 /**
  * A lazy, windowed item source: `count()` + `slice(start, end)` — exactly
  * the structural shape `virtualKeyed()`'s `WindowedSource` accepts (see
  * `src/dom/virtual.ts`), reproduced here so this module stays DOM-free.
+ * `TItem` defaults to {@link GridRow} (an ungrouped grid); a grouped grid's
+ * windowed source carries {@link GridWindowedItem}s.
  */
-export interface GridWindowed {
-  /** Total rows across all pages (the FILTERED count). */
+export interface GridWindowed<TItem = GridRow> {
+  /** For an ungrouped grid: the FILTERED row count. For a grouped grid:
+   *  rows + group headers (minus the rows of collapsed groups). */
   count(): number;
-  /** The rows in `[start, end)` of the filtered (and sorted, when one is
+  /** The items in `[start, end)` of the filtered (and sorted, when one is
    *  active) set. Without a sort this is lazy: only the window is
    *  materialized. */
-  slice(start: number, end: number): readonly GridRow[];
+  slice(start: number, end: number): readonly TItem[];
 }
 
-/** The headless grid returned by {@link createGrid}. */
-export interface Grid {
+/**
+ * A grouped windowed item: the header of one group. `key` is the group's
+ * stable identity (`String` of the group column value); `label` is
+ * `aggregate(rows)` or the group's raw column value; `rowIds` are the
+ * source row ids of the group's (sorted) members.
+ */
+export interface GridGroupItem {
+  readonly kind: "group";
+  readonly key: string;
+  readonly label: unknown;
+  readonly rowIds: readonly number[];
+}
+
+/**
+ * A grouped windowed item: one row of a group. `row` is the ordinary
+ * projected row (visible columns + the row-id column), exactly as the
+ * ungrouped windowed source emits.
+ */
+export interface GridRowItem {
+  readonly kind: "row";
+  readonly row: GridRow;
+}
+
+/** A windowed item of a grouped grid: a {@link GridGroupItem} or a {@link GridRowItem}. */
+export type GridWindowedItem = GridGroupItem | GridRowItem;
+
+/**
+ * The headless grid returned by {@link createGrid}. `TItem` is the
+ * windowed item type: {@link GridRow} (default) for an ungrouped grid,
+ * {@link GridWindowedItem} when created with `options.groupBy`.
+ */
+export interface Grid<TItem = GridRow> {
   /** The resolved column defs (normalized flags, original accessors). */
   readonly columns: readonly GridColumnDef[];
   /** The current page's rows: plain objects, each carrying the
@@ -130,10 +200,17 @@ export interface Grid {
   /** Selected row ids (source row indices), as a readonly set signal. */
   readonly selected: Signal<ReadonlySet<number>>;
   /** Lazy windowed source for `virtualKeyed()` (see {@link GridWindowed}). */
-  readonly windowed: GridWindowed;
+  readonly windowed: GridWindowed<TItem>;
+  /** Collapsed group keys (#100): a collapsed group emits only its
+   *  header in {@link Grid.windowed}. Empty (and unused) on an ungrouped
+   *  grid. */
+  readonly collapsedGroups: Signal<ReadonlySet<string>>;
   /** Cycle the sort of a sortable column: none -> asc -> desc -> none.
    *  Throws on an unknown or non-sortable column id. */
   toggleSort(columnId: string): void;
+  /** Collapse or expand a group in {@link Grid.windowed} (#100). Throws
+   *  when the grid was created without `groupBy`. */
+  toggleGroup(groupKey: string): void;
   /** Toggle one row id in the selection. In `"single"` mode the
    *  selection is replaced (or cleared when re-toggling the selected row). */
   toggleRow(rowId: number): void;
@@ -177,16 +254,32 @@ function tableToRows(t: Table): GridRow[] {
  * composed from {@link table}, `query()` and kernel signals. See the
  * module docs for the pipeline and the selection semantics.
  *
+ * With `options.groupBy`, {@link Grid.windowed} emits grouped
+ * {@link GridWindowedItem}s (headers + rows); `rows` (pagination) is
+ * unaffected by grouping. Without it, every output is exactly the
+ * ungrouped shape.
+ *
  * Throws on a non-Table source, empty or malformed column defs, a def id
  * that is not a source column, a duplicate def id, a non-function
- * accessor, an unknown `selection` mode, or an `idColumn` that collides
- * with a source column name.
+ * accessor, an unknown `selection` mode, an `idColumn` that collides
+ * with a source column name, or a `groupBy` whose column is not a column
+ * def or whose aggregate is not a function.
  */
 export function createGrid(
   source: Table,
   columnDefs: readonly GridColumnDef[],
+  options: GridOptions & { readonly groupBy: GridGroupBy },
+): Grid<GridWindowedItem>;
+export function createGrid(
+  source: Table,
+  columnDefs: readonly GridColumnDef[],
   options?: GridOptions,
-): Grid {
+): Grid<GridRow>;
+export function createGrid(
+  source: Table,
+  columnDefs: readonly GridColumnDef[],
+  options?: GridOptions,
+): Grid<GridRow> | Grid<GridWindowedItem> {
   if (source === null || typeof source !== "object") {
     throw new TypeError("ordito: createGrid() requires a Table");
   }
@@ -241,6 +334,33 @@ export function createGrid(
     ...(def.accessor !== undefined ? { accessor: def.accessor } : {}),
   }));
 
+  // Validate the grouping config once. The group column must be a column
+  // def: it is read from the grouped projection (which is built from the
+  // defs), and it always stays in that projection even if hidden.
+  interface ResolvedGroupBy {
+    readonly column: string;
+    readonly aggregate: ((rows: readonly GridRow[]) => unknown) | undefined;
+  }
+  let grouping: ResolvedGroupBy | null = null;
+  const groupBy = options?.groupBy;
+  if (groupBy !== undefined) {
+    if (groupBy === null || typeof groupBy !== "object" || typeof groupBy.column !== "string" || groupBy.column.length === 0) {
+      throw new TypeError(
+        "ordito: groupBy must be an object with a non-empty string column",
+      );
+    }
+    if (!byId.has(groupBy.column)) {
+      throw new Error(
+        `ordito: groupBy.column "${groupBy.column}" is not a column def ` +
+          `(grid has: ${defs.map((d) => d.id).join(", ") || "none"})`,
+      );
+    }
+    if (groupBy.aggregate !== undefined && typeof groupBy.aggregate !== "function") {
+      throw new TypeError("ordito: groupBy.aggregate must be a function");
+    }
+    grouping = { column: groupBy.column, aggregate: groupBy.aggregate };
+  }
+
   // The source, plus a hidden row-id column: each row's index in the
   // SOURCE table. Table columns are borrowed (only the id array is new),
   // and source indices are stable — the tables are immutable in v0.2.
@@ -265,6 +385,7 @@ export function createGrid(
   const page = signal<number>(0);
   const pageSize = signal<number>(DEFAULT_PAGE_SIZE);
   const selected = signal<ReadonlySet<number>>(new Set());
+  const collapsedGroups = signal<ReadonlySet<string>>(new Set());
 
   /** Effective page size: positive integer (bad writes are normalized). */
   const size = (): number => Math.max(1, Math.floor(pageSize()));
@@ -286,7 +407,9 @@ export function createGrid(
   }
 
   /** The display plan: filtered, sorted, projected to visible columns
-   *  plus the row-id column (which always stays, so selection stays usable). */
+   *  plus the row-id column (which always stays, so selection stays usable).
+   *  The group column (when grouping) always stays too, so group keys can
+   *  be derived even from a hidden group column. */
   function displayPlan(): Query<GridRow> {
     let plan = filteredPlan();
     const sort = sortState();
@@ -295,7 +418,10 @@ export function createGrid(
     }
     const visible: string[] = [];
     for (const def of defs) {
-      if (columnVisibility[def.id]!()) visible.push(def.id);
+      const keep =
+        columnVisibility[def.id]!() ||
+        (grouping !== null && def.id === grouping.column);
+      if (keep) visible.push(def.id);
     }
     return plan.select(...visible, idColumn);
   }
@@ -320,7 +446,75 @@ export function createGrid(
     return tableToRows(displayPlan().window(start, end));
   });
 
-  const windowed: GridWindowed = {
+  /** The grouped windowed source: a header + member-rows sequence cached
+   *  in a computed, so count() and slice() within one render share one
+   *  materialization. Grouping needs the whole (filtered, sorted) set by
+   *  nature — group boundaries span it, like a sort. */
+  function buildGroupedWindowed(
+    config: ResolvedGroupBy,
+  ): GridWindowed<GridWindowedItem> {
+    const { aggregate, column } = config;
+    const grouped = computed<readonly GridWindowedItem[]>(() => {
+      const all = tableToRows(displayPlan().window(0));
+      interface Bucket {
+        readonly key: string;
+        readonly firstValue: unknown;
+        members: GridRow[];
+        rowIds: number[];
+      }
+      const buckets = new Map<string, Bucket>();
+      for (const row of all) {
+        const value = row[column];
+        // One derivation for membership AND the header key: values that
+        // stringify identically share a group, so keys are unique per
+        // group by construction — and stable across sort changes.
+        const key = String(value);
+        const existing = buckets.get(key);
+        if (existing === undefined) {
+          buckets.set(key, {
+            key,
+            firstValue: value,
+            members: [row],
+            rowIds: [row[idColumn] as number],
+          });
+        } else {
+          existing.members.push(row);
+          existing.rowIds.push(row[idColumn] as number);
+        }
+      }
+      // A tracked read: collapsing/expanding re-runs the sequence.
+      const collapsed = collapsedGroups();
+      const out: GridWindowedItem[] = [];
+      for (const bucket of buckets.values()) {
+        out.push({
+          kind: "group",
+          key: bucket.key,
+          label: aggregate !== undefined ? aggregate(bucket.members) : bucket.firstValue,
+          rowIds: bucket.rowIds,
+        });
+        if (collapsed.has(bucket.key)) continue;
+        for (const row of bucket.members) {
+          out.push({ kind: "row", row });
+        }
+      }
+      return out;
+    });
+    return {
+      count(): number {
+        return grouped().length;
+      },
+      slice(start: number, end: number): readonly GridWindowedItem[] {
+        if (end <= start) return [];
+        const all = grouped();
+        const from = Math.max(0, start);
+        const to = Math.min(all.length, end);
+        return to <= from ? [] : all.slice(from, to);
+      },
+    };
+  }
+
+  /** The ungrouped windowed source: exactly the rows, as before #100. */
+  const plainWindowed: GridWindowed<GridRow> = {
     count(): number {
       return filteredCount();
     },
@@ -349,6 +543,23 @@ export function createGrid(
       return prev.direction === "asc"
         ? { column: columnId, direction: "desc" }
         : null;
+    });
+  }
+
+  function toggleGroup(groupKey: string): void {
+    if (grouping === null) {
+      throw new Error(
+        "ordito: toggleGroup() is only available on a grid created with groupBy",
+      );
+    }
+    collapsedGroups.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) {
+        next.delete(groupKey);
+      } else {
+        next.add(groupKey);
+      }
+      return next;
     });
   }
 
@@ -399,7 +610,8 @@ export function createGrid(
     return selected.peek().has(rowId);
   }
 
-  return {
+  // Every grid member but the windowed source (shared by both shapes).
+  const shared = {
     columns,
     rows,
     sortState,
@@ -410,11 +622,21 @@ export function createGrid(
     pageCount,
     filteredCount,
     selected,
-    windowed,
+    collapsedGroups,
     toggleSort,
+    toggleGroup,
     toggleRow,
     selectAll,
     clearSelection,
     isSelected,
   };
+
+  // The windowed source is the one member whose type depends on grouping:
+  // a grouped grid emits GridWindowedItem unions, an ungrouped one exactly
+  // the plain GridRows (the back-compat contract). The public overloads
+  // type each case; returning per-branch keeps both assignments exact.
+  if (grouping !== null) {
+    return { ...shared, windowed: buildGroupedWindowed(grouping) };
+  }
+  return { ...shared, windowed: plainWindowed };
 }
