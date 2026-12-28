@@ -12,6 +12,7 @@ import {
   applyOptimisticWrite,
   forEachEntry,
   getEntry,
+  invalidateEntry,
   peekEntry,
   type CacheEntry,
 } from "./cache.ts";
@@ -147,19 +148,25 @@ export function resource<T>(
       return state;
     }
     // SWR window passed: mark stale (once) and revalidate in the background.
+    // While a live optimistic write holds the entry, the stale mark stands
+    // but the refetch is suppressed: the pending revalidation is recorded and
+    // fires when the mutation run settles (see invalidateEntry).
     const expired = state.updatedAt > 0 && clock() - state.updatedAt > swr;
-    if (expired && state.status !== "stale") {
-      state = { status: "stale", data: state.data, error: state.error, updatedAt: state.updatedAt };
-      entry.stateSignal.set(state);
-    }
-    if (
-      expired &&
-      state.status === "stale" &&
-      entry.inflight === undefined &&
-      clock() - entry.lastBackgroundAt > swr
-    ) {
-      entry.lastBackgroundAt = clock();
-      startFetch(false);
+    if (expired) {
+      if (state.status !== "stale") {
+        state = { status: "stale", data: state.data, error: state.error, updatedAt: state.updatedAt };
+        entry.stateSignal.set(state);
+      }
+      if (entry.optimisticHolds > 0) {
+        entry.deferredRevalidation = true;
+      } else if (
+        state.status === "stale" &&
+        entry.inflight === undefined &&
+        clock() - entry.lastBackgroundAt > swr
+      ) {
+        entry.lastBackgroundAt = clock();
+        startFetch(false);
+      }
     }
     return state;
   };
@@ -241,20 +248,6 @@ export function peekResource<T>(key: string): T | undefined {
   const entry = peekEntry(key);
   if (entry === undefined) return undefined;
   return (entry.stateSignal.peek() as ResourceState<T>).data;
-}
-
-/** Mark an entry stale (when it holds data) and kick its own fetcher. Returns whether it was invalidated. */
-function invalidateEntry(entry: CacheEntry<unknown>): boolean {
-  const state = entry.stateSignal.peek();
-  if (state.status === "pending" || state.data === undefined) return false;
-  entry.stateSignal.set({
-    status: "stale",
-    data: state.data,
-    error: state.error,
-    updatedAt: state.updatedAt,
-  });
-  void entry.refetch?.();
-  return true;
 }
 
 /**

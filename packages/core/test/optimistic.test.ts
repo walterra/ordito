@@ -141,14 +141,17 @@ test("mutation: optimistic write flips the UI synchronously, reverts on error, a
   assert.equal(await running2, "ok");
   await tick();
 
-  assert.equal(fetches, 2); // revalidation fired by `invalidates`
+  // 3 fetches: run 1's rollback revalidates to restore the truth, run 2's
+  // `invalidates` revalidate settles the committed value over the optimistic one.
+  assert.equal(fetches, 3);
   const settled = r.peek();
   assert.equal(settled.status, "fresh");
   assert.deepEqual(settled.data, serverTodos); // server truth overwrote the optimistic value
 
-  // The effect observed: initial, optimistic flip, rollback, reconciled flip,
-  // and the post-revalidation settle (a fresh object re-runs the effect).
-  assert.deepEqual(seen, [false, true, false, true, true]);
+  // The effect observed: initial, optimistic flip, rollback, the rollback's
+  // revalidation settling (same value, a fresh state object re-runs it),
+  // the post-run-2 optimistic flip, and the post-revalidation settle.
+  assert.deepEqual(seen, [false, true, false, false, true, true]);
 });
 
 test("mutation: concurrent optimistic mutations compose; rollback restores the snapshot as of the failing run's start", async () => {
