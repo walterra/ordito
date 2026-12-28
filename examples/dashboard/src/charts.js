@@ -47,6 +47,30 @@ const PLOT_H = 112;
 /** Locale-aware integer format for counts. */
 const fmt = (n) => n.toLocaleString("en-US");
 
+/**
+ * Deliberate axis-label sizing, in viewBox units. The label size is pinned
+ * HERE (a presentation attribute on every axis <text>), not via a CSS
+ * font-size that compensates for the viewBox scale: chart code owns the
+ * instrument's typography, and the sizing no longer drifts if the CSS
+ * `.axis` rule or the panel width changes. VB_W renders ~2× on screen, so
+ * 6.5 viewBox units land at a readable ~10–13px.
+ */
+const AXIS_FONT = 6.5;
+
+/**
+ * Split the header count readout into two spans — "shown / total" — so the
+ * "total" side can render dimmed while "shown" keeps the accent read.
+ * textContent stays exactly "shown / total", so anything reading the plain
+ * text (tests included) sees the same string as before.
+ */
+function splitTotal(totalEl) {
+  const shown = document.createElement("span");
+  const dim = document.createElement("span");
+  dim.className = "chart-total-dim";
+  totalEl.replaceChildren(shown, " / ", dim);
+  return { shown, dim };
+}
+
 /** Create an namespaced SVG element with attributes. */
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -278,10 +302,13 @@ export function createRangeHistogram(opts) {
     }
   };
   // Axis labels: value at the range edges.
-  const axis = svgEl("text", { x: PLOT_X, y: VB_H - 6, class: "axis" });
+  const axis = svgEl("text", {
+    x: PLOT_X, y: VB_H - 6, class: "axis", "font-size": AXIS_FONT,
+  });
   axis.textContent = label(0).split("–")[0] ?? "";
   const axisEnd = svgEl("text", {
     x: PLOT_X + PLOT_W, y: VB_H - 6, class: "axis", "text-anchor": "end",
+    "font-size": AXIS_FONT,
   });
   axisEnd.textContent = label(count - 1);
   svg.appendChild(axis);
@@ -307,6 +334,7 @@ export function createRangeHistogram(opts) {
   body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
 
   const totalEl = body.fragment.querySelector("[data-total]");
+  const totalParts = splitTotal(totalEl);
   const readoutEl = body.fragment.querySelector("[data-readout]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
@@ -323,7 +351,8 @@ export function createRangeHistogram(opts) {
     // Header count: include-self — the rows the selection actually keeps,
     // this chart's own filter included.
     effect(() => {
-      totalEl.textContent = `${fmt(totalOf(selfFiltered()))} / ${fmt(totalFull)}`;
+      totalParts.shown.textContent = fmt(totalOf(selfFiltered()));
+      totalParts.dim.textContent = fmt(totalFull);
     });
     // Active selection highlight + brush band + range label. Reads live
     // during a drag: the brush writes the filter signal per animation frame,
@@ -456,10 +485,10 @@ export function createCategoryChart(opts) {
     const x = PLOT_X + b * (barW + gap);
     const fh = (full[b] / max) * PLOT_H;
     const fb = svgEl("rect", {
-      x, y: PLOT_Y + PLOT_H - fh, width: barW, height: fh, rx: 3, class: "bar-full",
+      x, y: PLOT_Y + PLOT_H - fh, width: barW, height: fh, rx: 1.5, class: "bar-full",
     });
     const rb = svgEl("rect", {
-      x, y: PLOT_Y + PLOT_H, width: barW, height: 0, rx: 3, class: "bar-filter",
+      x, y: PLOT_Y + PLOT_H, width: barW, height: 0, rx: 1.5, class: "bar-filter",
     });
     svg.appendChild(fb);
     svg.appendChild(rb);
@@ -467,6 +496,7 @@ export function createCategoryChart(opts) {
     filterBars.push(rb);
     const t = svgEl("text", {
       x: x + barW / 2, y: VB_H - 6, class: "axis", "text-anchor": "middle",
+      "font-size": AXIS_FONT,
     });
     t.textContent = labels[b];
     svg.appendChild(t);
@@ -507,6 +537,7 @@ export function createCategoryChart(opts) {
   const slot = body.fragment.querySelector(".chart-svg-slot");
   slot.appendChild(svg);
   const totalEl = body.fragment.querySelector("[data-total]");
+  const totalParts = splitTotal(totalEl);
   const readoutEl = body.fragment.querySelector("[data-readout]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
@@ -591,7 +622,8 @@ export function createCategoryChart(opts) {
       }
     });
     effect(() => {
-      totalEl.textContent = `${fmt(totalOf(selfFiltered()))} / ${fmt(totalFull)}`;
+      totalParts.shown.textContent = fmt(totalOf(selfFiltered()));
+      totalParts.dim.textContent = fmt(totalFull);
     });
     effect(() => {
       const sel = selected();
@@ -651,7 +683,7 @@ export function createHeatmap(opts) {
   for (let wd = 0; wd < 7; wd++) {
     const label = svgEl("text", {
       x: X0 - 4, y: Y0 + wd * CELL_H + CELL_H - 2.5, class: "axis",
-      "text-anchor": "end",
+      "text-anchor": "end", "font-size": AXIS_FONT,
     });
     label.textContent = WEEKDAYS[wd];
     svg.appendChild(label);
@@ -669,7 +701,7 @@ export function createHeatmap(opts) {
   for (let h = 0; h < HOURS; h += 3) {
     const label = svgEl("text", {
       x: X0 + h * CELL_W + CELL_W / 2, y: Y0 + WEEK * CELL_H + 14,
-      class: "axis", "text-anchor": "middle",
+      class: "axis", "text-anchor": "middle", "font-size": AXIS_FONT,
     });
     label.textContent = `${String(h).padStart(2, "0")}`;
     svg.appendChild(label);
@@ -717,6 +749,7 @@ export function createHeatmap(opts) {
   `;
   body.fragment.querySelector(".chart-svg-slot").appendChild(svg);
   const totalEl = body.fragment.querySelector("[data-total]");
+  const totalParts = splitTotal(totalEl);
   const readoutEl = body.fragment.querySelector("[data-readout]");
   const rangeEl = body.fragment.querySelector("[data-range]");
 
@@ -837,7 +870,8 @@ export function createHeatmap(opts) {
       }
     });
     effect(() => {
-      totalEl.textContent = `${fmt(totalOf(selfFiltered()))} / ${fmt(totalFull)}`;
+      totalParts.shown.textContent = fmt(totalOf(selfFiltered()));
+      totalParts.dim.textContent = fmt(totalFull);
     });
     effect(() => {
       const sel = selected();

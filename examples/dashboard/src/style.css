@@ -97,44 +97,54 @@ code {
 /* ---- layout -------------------------------------------------------------- */
 
 .layout { display: grid; gap: 6px; }
-.masthead { padding: 2px 2px 0; }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+/* ---- top bar: title + live readouts + filter strip, one band -------------- */
+/* The old three-band stack (masthead / stat cards / filter bar) collapsed
+   into a single instrument header: readouts inline with the title, the chip
+   strip beneath. Hairline dividers replace card borders. */
+
+.topbar { padding: 0; display: flex; flex-direction: column; }
+.topbar-row {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 18px;
+  flex-wrap: wrap;
+  padding: 6px 12px 5px;
+  border-bottom: 1px solid var(--line);
 }
-@media (max-width: 760px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+.topbar h1 { font-size: 14px; font-weight: 640; white-space: nowrap; }
 
-/* Compact single-line readouts: big tabular number left, small uppercase
-   label right — like a channel strip, not a card. */
+/* Inline readouts: tabular value + small uppercase label, hairline
+   separators between them — a channel strip, not a row of cards. */
+.stats {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
 .stat {
   display: flex;
   flex-direction: row;
   align-items: baseline;
-  gap: 10px;
-  padding: 5px 12px 6px;
+  gap: 8px;
+  padding: 0 14px;
+  border-left: 1px solid var(--line);
 }
-.stat.accent {
-  border-color: var(--accent-edge);
-  background:
-    linear-gradient(180deg, #57b6d90d 0%, transparent 70%),
-    var(--panel);
-}
+.stat:first-child { border-left: none; padding-left: 0; }
+.stat.accent .stat-value { color: var(--accent); }
 .stat-value {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 640;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
-.stat.accent .stat-value { color: var(--accent); }
 .stat-label {
-  margin-left: auto;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.12em;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 /* ---- filter bar ----------------------------------------------------------- */
@@ -146,7 +156,8 @@ code {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 4px 10px;
+  min-height: 28px;            /* the strip: ~28px, chips ride inside */
+  padding: 2px 12px;
 }
 .filters-label {
   font-size: 9.5px;
@@ -228,6 +239,9 @@ code {
   color: color-mix(in srgb, var(--accent) 72%, var(--muted));
   font-variant-numeric: tabular-nums;
 }
+/* Split readout ("shown / total"): the "total" side sits back, "shown"
+   keeps the accent read. */
+.chart-total .chart-total-dim { color: var(--muted); }
 .chart-svg-slot { width: 100%; }
 .chart-svg {
   width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none;
@@ -247,9 +261,10 @@ code {
 }
 .chart-side { display: inline-flex; gap: 8px; align-items: baseline; }
 .chart-range { font-family: var(--mono); font-size: 10px; color: var(--warm); font-variant-numeric: tabular-nums; }
-/* SVG text lives in viewBox units and the 340-wide viewBox renders ~2x,
-   so a small nominal size lands at instrument scale on screen. */
-.axis { fill: var(--muted); font-size: 6.5px; font-family: var(--mono); }
+/* Axis label color/family live here; the SIZE is a deliberate viewBox-unit
+   attribute set in charts.js (AXIS_FONT) so it never drifts with panel
+   width or with this rule. */
+.axis { fill: var(--muted); font-family: var(--mono); }
 
 .heat-cell { fill: var(--bar-filter); cursor: pointer; }
 
@@ -326,7 +341,7 @@ code {
   border-bottom: 1px solid var(--line-strong);
 }
 .table-scroll {
-  height: 440px;               /* bound to viewportHeight in app.js */
+  height: 420px;               /* bound to viewportHeight in app.js (15×28) */
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #232d40 transparent;
@@ -336,7 +351,7 @@ code {
   position: absolute;
   left: 0;
   right: 0;
-  height: 32px;                /* bound to ROW_H in app.js */
+  height: 28px;                /* bound to ROW_H in app.js */
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   border-bottom: 1px solid var(--line);

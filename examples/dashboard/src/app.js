@@ -49,7 +49,7 @@ import { createGeoMap } from "./map.js";
 
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
 const pad2 = (n) => String(n).padStart(2, "0");
-const ROW_H = 32; // px, matches the CSS row height
+const ROW_H = 28; // px, matches the CSS row height
 
 // ---------------------------------------------------------------------------
 // 1. Load: resource() around fetch + decodeTable, with a progress signal.
@@ -370,47 +370,55 @@ function buildDashboard(decoded) {
   // "Clear all" is disabled only when nothing is filtered.
   const nothingToClear = computed(() => !hasFilters());
 
-  const filterBar = html`
-    <div class="filters card">
-      <span class="filters-label">Filters</span>
-      <div class="chips">${chips}</div>
-      <button class="clear" disabled=${nothingToClear} onclick=${clearAll}>
-        Clear all
-      </button>
-    </div>
-  `;
-
-  // ---- numbers panel (pure bindings) ----------------------------------------
+  // ---- top bar: title + live readouts + filter strip, ONE band --------------
+  // Masthead, stats panel and filter bar used to stack as three bands; the
+  // consolidated top bar keeps the same pieces (title, four stat readouts,
+  // chip strip, clear button) in two rows: readouts inline with the title,
+  // filters beneath. Every selector the tests use (.stat, .stat-value,
+  // .chip, .clear, h1) is preserved.
   const meanFare = computed(() => `$${totals().meanFare.toFixed(2)}`);
   const meanDuration = computed(() => `${totals().meanDuration.toFixed(1)} min`);
   const shownCount = computed(() => fmt(totals().count));
 
-  const numbers = html`
-    <section class="stats">
-      <div class="stat card">
-        <span class="stat-value">${fmt(n)}</span>
-        <span class="stat-label">total trips</span>
+  const topbar = html`
+    <header class="topbar card">
+      <div class="topbar-row">
+        <h1>NYC taxi crossfilter dashboard</h1>
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-value">${fmt(n)}</span>
+            <span class="stat-label">trips</span>
+          </div>
+          <div class="stat accent">
+            <span class="stat-value">${shownCount}</span>
+            <span class="stat-label">filtered</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">${meanFare}</span>
+            <span class="stat-label">avg fare</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">${meanDuration}</span>
+            <span class="stat-label">avg duration</span>
+          </div>
+        </div>
       </div>
-      <div class="stat card accent">
-        <span class="stat-value">${shownCount}</span>
-        <span class="stat-label">filtered trips</span>
+      <div class="filters">
+        <span class="filters-label">Filters</span>
+        <div class="chips">${chips}</div>
+        <button class="clear" disabled=${nothingToClear} onclick=${clearAll}>
+          Clear all
+        </button>
       </div>
-      <div class="stat card">
-        <span class="stat-value">${meanFare}</span>
-        <span class="stat-label">mean fare</span>
-      </div>
-      <div class="stat card">
-        <span class="stat-value">${meanDuration}</span>
-        <span class="stat-label">mean duration</span>
-      </div>
-    </section>
+    </header>
   `;
 
   // ---- virtualized trip table -----------------------------------------------
   // Only the visible window of the filtered set is ever materialized into
   // row objects; virtualKeyed keeps DOM identity for rows that stay on screen.
   const scrollTop = signal(0);
-  const viewportHeight = signal(440);
+  // 15 rows × 28px — bound to the CSS .table-scroll height.
+  const viewportHeight = signal(420);
   const source = {
     count: () => filteredAll().length, // tracked: filter changes re-window
     slice(start, end) {
@@ -475,17 +483,7 @@ function buildDashboard(decoded) {
   // ---- assemble ---------------------------------------------------------------
   const view = html`
     <div class="layout">
-      <header class="masthead">
-        <div>
-          <p class="eyebrow">ordito · zero-dependency demo</p>
-          <h1>NYC taxi crossfilter dashboard</h1>
-          <p class="muted">
-            ${fmt(n)} trips over 30 days · decoded from a single ordito IPC buffer
-          </p>
-        </div>
-      </header>
-      ${numbers}
-      ${filterBar}
+      ${topbar}
       ${charts}
       ${tableScroll}
       <footer class="colophon">
@@ -505,7 +503,7 @@ function buildDashboard(decoded) {
     if (scroller === null) return;
     const onScroll = () => scrollTop.set(scroller.scrollTop);
     scroller.addEventListener("scroll", onScroll);
-    viewportHeight.set(scroller.clientHeight || 440);
+    viewportHeight.set(scroller.clientHeight || 420);
   });
 
   return view;
