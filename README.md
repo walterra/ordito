@@ -89,6 +89,7 @@ const dispose = hydrate(root, () => view); // bind onto the existing markup,
 
 ## Also in the box
 
+- **Drag and drop** — `draggable()` / `dropZone()`: drag sources (payload getter or value, optional drag-handle selector) and drop targets (signal-driven highlight class, `accept` filter). Payloads travel as opaque registry tokens — never serialized — and every draggable gets a keyboard move mode (Space grabs, arrows target zones in document order, Enter commits the drop, Escape cancels), so the same move is mouse-free. All listeners are scope-managed: disposal (explicit or via the kernel scope) removes every one.
 - **Canvas surfaces** — `surface()` bindings redrawn by graph invalidation, not per-point listeners.
 - **Codemods** (dev tooling) — `tools/codemod` mechanically transforms React hooks to ordito primitives and flags the rest with debt markers.
 - **Graph tracing** — `startTracing()` counts effect runs per effect and DOM mutation records; assert that changing one signal wakes exactly the effects that read it.

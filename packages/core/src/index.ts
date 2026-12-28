@@ -85,6 +85,17 @@ export {
 export { html, type TemplateResult } from "./dom/template.ts";export { component, mount } from "./dom/mount.ts";
 export { keyed, type KeyOptions } from "./dom/keyed.ts";
 export { surface, type Surface, type SurfaceOptions } from "./dom/surface.ts";
+export {
+  draggable,
+  dropZone,
+  DROPZONE_HIGHLIGHT_CLASS,
+  DRAGGED_CLASS,
+  GRABBED_CLASS,
+  type DraggableOptions,
+  type DraggableResult,
+  type DropZoneOptions,
+  type DropZoneResult,
+} from "./dom/drag.ts";
 
 // compiler
 export {

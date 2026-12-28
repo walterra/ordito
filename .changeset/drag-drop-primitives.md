@@ -1,0 +1,5 @@
+---
+"@orditojs/core": minor
+---
+
+feat(dom): drag-and-drop primitives — `draggable()` and `dropZone()` for kanban-style move/reorder UIs. Drag sources carry a payload (value or getter) and an optional drag-handle selector; drop targets get a signal-driven highlight class, an `accept` filter, and payload delivery on drop. Payloads travel as opaque token-registry entries (no serialization — objects, Dates, class instances all work same-document). Every draggable is keyboard-operable: Space grabs, arrows walk the drop zones in document order (skipping non-accepting zones), Enter commits the move, Escape cancels — the same move operation as a mouse drop, without a mouse. Lifecycle follows the dom-runtime conventions: `dispose()` removes every listener and is registered on the current kernel scope, so nothing leaks past teardown.
