@@ -181,10 +181,12 @@ function buildDashboard(decoded) {
   const geoSel = computed(() => filters().geo);
 
   // The fully filtered index set (single pass), and per-dimension sets that
-  // exclude their own filter so each chart never filters itself (crossfilter
-  // semantics). Every computed below is one O(n) pass, re-run only when a
-  // filter actually changed.
+  // exclude their own filter so each chart's BARS never filter themselves
+  // (crossfilter semantics). Every computed below is one O(n) pass, re-run
+  // only when a filter actually changed.
   const filteredAll = computed(() => filteredIndices(cols, filters(), fareRange));
+  // Exclude-self counts: what the bars draw (own dimension unfiltered-by-
+  // itself, so the distribution stays extensible).
   const countsFor = (dim) =>
     computed(() =>
       binCounts(
@@ -202,6 +204,17 @@ function buildDashboard(decoded) {
   const geoCounts = computed(() =>
     geoBinCounts(cols, filteredIndices(cols, filters(), fareRange, "geo"), GEO_GRID),
   );
+  // Include-self counts: the FULLY filtered set binned by each dimension.
+  // These feed the chart header count and the hover readout, so both report
+  // what the selection actually keeps (own dimension's filter included).
+  // The sum of any dimension's include-self counts is the fully filtered
+  // row count.
+  const selfCountsFor = (dim) =>
+    computed(() => binCounts(dim, cols, filteredAll(), fareRange));
+  const fareSelfCounts = selfCountsFor("fare");
+  const hourSelfCounts = selfCountsFor("hour");
+  const boroughSelfCounts = selfCountsFor("borough");
+  const cellSelfCounts = selfCountsFor("cell");
 
   const totals = computed(() => stats(filteredAll(), cols));
 
@@ -278,6 +291,7 @@ function buildDashboard(decoded) {
         title: "Fare per trip",
         full: fullCounts.fare,
         filtered: fareCounts,
+        selfFiltered: fareSelfCounts,
         selected: fareSel,
         range: fareRange,
         dim: "fare",
@@ -290,6 +304,7 @@ function buildDashboard(decoded) {
         title: "Pickup hour of day",
         full: fullCounts.hour,
         filtered: hourCounts,
+        selfFiltered: hourSelfCounts,
         selected: hourSel,
         dim: "hour",
         label: hourLabel,
@@ -302,6 +317,7 @@ function buildDashboard(decoded) {
         labels: BOROUGHS,
         full: fullCounts.borough,
         filtered: boroughCounts,
+        selfFiltered: boroughSelfCounts,
         selected: boroughSel,
         onToggle: (b) => toggleIn("borough", b),
         onBrush: (ids) => setBrush("borough", ids),
@@ -321,6 +337,7 @@ function buildDashboard(decoded) {
         title: "Weekday × hour",
         full: fullCounts.cell,
         filtered: cellCounts,
+        selfFiltered: cellSelfCounts,
         selected: cellSel,
         onToggle: (c) => toggleIn("cell", c),
         onBrush: (cells) => setBrush("cell", cells),

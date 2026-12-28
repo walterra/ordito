@@ -8,6 +8,10 @@
  * path, (d) inverted drags normalize, plus release-outside / drag-from-
  * outside clamping, category-span brushing and the heatmap bounding box.
  *
+ * Also covers header/readout counting semantics: brushing a chart makes its
+ * own header count include its own filter ("N / 200,000" reports the fully
+ * filtered set), while the bars stay exclude-self (crossfilter).
+ *
  * Also covers MANIPULATING an existing selection: a drag started INSIDE the
  * current brush band translates it (live), a drag started near either EDGE
  * (~6px) resizes that edge, drags outside the band keep the create-new
@@ -439,6 +443,77 @@ test("dashboard brush gestures", async (t) => {
       assert.match(chipText(), /Sun 07:00/, "top edge resized to Sunday");
       assert.ok(Math.abs(bandOf(heatSvg).y - 8) < 1e-6, "weekday edge followed the drag");
       await clearAll();
+    });
+
+    // -----------------------------------------------------------------------
+    // Header counts include the chart's own filter (regression: brushing the
+    // hour chart used to leave its header at "200,000 / 200,000").
+    // -----------------------------------------------------------------------
+
+    await t.test("chart header counts include the chart's own filter", async () => {
+      await clearAll();
+      const hourChart = chartByTitle("Pickup hour of day");
+      const hourSvg = hourChart.querySelector("svg");
+      stubRect(hourSvg);
+      const HOUR_BINS = 24;
+      const hourBinX = (b) => PLOT_X + b * (PLOT_W / HOUR_BINS) + PLOT_W / (2 * HOUR_BINS);
+      const num = (s) => Number(s.replace(/,/g, ""));
+
+      // Brush hours 08:00–13:00 (bins 8..12).
+      ptr(hourSvg, "pointerdown", hourBinX(8));
+      ptr(hourSvg, "pointermove", hourBinX(12));
+      await settle();
+      ptr(hourSvg, "pointerup", hourBinX(12));
+      await settle();
+      assert.equal(chips().length, 1, "hour brush produced one chip");
+      assert.match(chipText(), /hour 08:00–13:00/);
+
+      // The hour chart's header now reflects its OWN filter: below the
+      // dataset total and equal to the fully filtered set (the stats panel).
+      const hourHeader = shownOf(hourChart);
+      const hourCount = num(hourHeader);
+      assert.ok(hourCount > 0 && hourCount < 200000,
+        `hour header is a filtered subset, got: ${hourHeader}`);
+      assert.equal(hourCount, num(shownStat()), "hour header = filtered trips stat");
+
+      // Other charts are unchanged in meaning: their headers also equal the
+      // fully filtered count (their dimensions aren't the brushed one).
+      assert.equal(shownOf(fareChart), hourHeader, "fare header = filtered count");
+      assert.equal(shownOf(boroughChart), hourHeader, "borough header = filtered count");
+      assert.equal(shownOf(heatChart), hourHeader, "heatmap header = filtered count");
+
+      // The BARS stay exclude-self (crossfilter): with only the hour filter
+      // active and hour excluded, every hour bar's overlay equals its full
+      // bar — the distribution stays extensible.
+      const fullBars = hourSvg.querySelectorAll("g")[0].querySelectorAll("rect");
+      const filterBars = hourSvg.querySelectorAll("g")[1].querySelectorAll("rect");
+      assert.equal(
+        filterBars[10].getAttribute("height"), fullBars[10].getAttribute("height"),
+        "in-range bar overlay equals the full bar (exclude-self)",
+      );
+      assert.equal(
+        filterBars[3].getAttribute("height"), fullBars[3].getAttribute("height"),
+        "out-of-range bar overlay equals the full bar too (exclude-self)",
+      );
+
+      // Hover readout semantics: "shown" = visible in the selection
+      // (include-self, matching the header). Bins inside the brushed range
+      // sum to the header count; bins outside read 0.
+      const readShown = async (b) => {
+        ptr(hourSvg, "pointermove", hourBinX(b));
+        await settle();
+        const m = hourChart.querySelector("[data-readout]")
+          .textContent.match(/— ([\d,]+) shown/);
+        assert.ok(m, `readout parsed: ${hourChart.querySelector("[data-readout]").textContent}`);
+        return num(m[1]);
+      };
+      assert.equal(await readShown(5), 0, "bin outside the selection shows 0");
+      let sum = 0;
+      for (let b = 8; b <= 12; b++) sum += await readShown(b);
+      assert.equal(sum, hourCount, "in-range 'shown' counts sum to the header");
+
+      await clearAll();
+      assert.equal(shownOf(hourChart), "200,000", "cleared header returns to the total");
     });
 
     // The perf toggle is wired (requirement 7): it shows without crashing.

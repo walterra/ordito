@@ -9,6 +9,11 @@
  * own dimension unfiltered-by-itself (the app feeds it `exclude`-filtered
  * counts), and shows the other charts' filtered state everywhere else.
  *
+ * BARS vs NUMBERS: only the bars exclude the chart's own filter. The header
+ * count ("N / total", top-right) and the hover readout's "N shown" use the
+ * INCLUDE-self counts (`opts.selfFiltered`) — the rows the selection
+ * actually keeps — so brushing a range changes that chart's header too.
+ *
  * Interactions (pointer events throughout — touch and pen included):
  * - range histograms: click a bar to filter that bin; press-drag to BRUSH a
  *   bin range, live-updating the filter while the pointer moves (throttled
@@ -207,7 +212,11 @@ function attachBrush(svg, opts) {
  * @param opts.title      chart title
  * @param opts.full       Int32Array of full-dataset counts (fixed)
  * @param opts.filtered   Signal<Int32Array> of filtered counts (this chart's
- *                         own dimension, excluded from its own filter)
+ *                         own dimension, excluded from its own filter) —
+ *                         drives the accent bars only
+ * @param opts.selfFiltered Signal<Int32Array> of counts over the FULLY
+ *                         filtered set (own dimension INCLUDED) — drives the
+ *                         header count and the hover readout
  * @param opts.dim        dimension name (for the active-range label)
  * @param opts.selected   Signal<[lo,hi] | null> — the active filter range
  * @param opts.onPick     (range) => void — commit a single-bin click selection
@@ -217,7 +226,7 @@ function attachBrush(svg, opts) {
  * @param opts.label      (binIndex) => string — bin label for the readout
  */
 export function createRangeHistogram(opts) {
-  const { title, full, filtered, selected, dim, onPick, onBrush, onClear, label } = opts;
+  const { title, full, filtered, selfFiltered, selected, dim, onPick, onBrush, onClear, label } = opts;
   const count = full.length;
   const binW = PLOT_W / count;
   const max = Math.max(1, ...full);
@@ -302,17 +311,19 @@ export function createRangeHistogram(opts) {
   const rangeEl = body.fragment.querySelector("[data-range]");
 
   const effects = () => {
-    // Filtered overlay + running total.
+    // Accent bars: exclude-self counts (own dimension unfiltered-by-itself).
     effect(() => {
       const fc = filtered();
-      let shown = 0;
       for (let b = 0; b < count; b++) {
         const h = (fc[b] / max) * PLOT_H;
         filterBars[b].setAttribute("y", String(PLOT_Y + PLOT_H - h));
         filterBars[b].setAttribute("height", String(h));
-        shown += fc[b];
       }
-      totalEl.textContent = `${fmt(shown)} / ${fmt(totalFull)}`;
+    });
+    // Header count: include-self — the rows the selection actually keeps,
+    // this chart's own filter included.
+    effect(() => {
+      totalEl.textContent = `${fmt(totalOf(selfFiltered()))} / ${fmt(totalFull)}`;
     });
     // Active selection highlight + brush band + range label. Reads live
     // during a drag: the brush writes the filter signal per animation frame,
@@ -326,14 +337,16 @@ export function createRangeHistogram(opts) {
       renderBand(sel);
       rangeEl.textContent = sel === null ? "" : describeFilter(dim, sel, opts.range);
     });
-    // Hover readout.
+    // Hover readout. "shown" = rows in this bin VISIBLE IN THE SELECTION
+    // (include-self, matching the header); bins outside the brushed range
+    // read 0. "total" stays the bin's full-dataset count.
     effect(() => {
-      const fc = filtered();
+      const sc = selfFiltered();
       const b = hoverSig();
       readoutEl.textContent =
         b < 0
           ? `${fmt(totalFull)} trips total`
-          : `${label(b)} — ${fmt(fc[b])} shown · ${fmt(full[b])} total`;
+          : `${label(b)} — ${fmt(sc[b])} shown · ${fmt(full[b])} total`;
     });
   };
 
@@ -414,14 +427,17 @@ function totalOf(xs) {
  *
  * @param opts.labels    string[] category labels
  * @param opts.full      Int32Array full counts (fixed)
- * @param opts.filtered  Signal<Int32Array> filtered counts
+ * @param opts.filtered  Signal<Int32Array> filtered counts (own dimension
+ *                       excluded) — drives the accent bars only
+ * @param opts.selfFiltered Signal<Int32Array> counts over the fully filtered
+ *                       set (own dimension included) — header + readout
  * @param opts.selected  Signal<readonly number[] | null>
  * @param opts.onToggle  (id) => void — click toggles membership
  * @param opts.onBrush   (ids) => void — live drag-brush commit (contiguous span)
  * @param opts.onClear   () => void — double-click clears the dimension
  */
 export function createCategoryChart(opts) {
-  const { title, labels, full, filtered, selected, onToggle, onBrush, onClear } = opts;
+  const { title, labels, full, filtered, selfFiltered, selected, onToggle, onBrush, onClear } = opts;
   const count = labels.length;
   const gap = 10;
   const barW = (PLOT_W - gap * (count - 1)) / count;
@@ -474,6 +490,7 @@ export function createCategoryChart(opts) {
   };
 
   const hoverSig = signal(-1);
+  const totalFull = totalOf(full);
   const body = html`
     <figure class="chart card">
       <figcaption>
@@ -564,17 +581,19 @@ export function createCategoryChart(opts) {
   svg.addEventListener("pointerleave", onLeave);
 
   const effects = () => {
+    // Accent bars: exclude-self. Header: include-self (see createRangeHistogram).
     effect(() => {
       const fc = filtered();
-      let shown = 0;
       for (let b = 0; b < count; b++) {
         const h = (fc[b] / max) * PLOT_H;
         filterBars[b].setAttribute("y", String(PLOT_Y + PLOT_H - h));
         filterBars[b].setAttribute("height", String(h));
-        shown += fc[b];
       }
-      totalEl.textContent = `${fmt(shown)} / ${fmt(totalOf(full))}`;
-    });    effect(() => {
+    });
+    effect(() => {
+      totalEl.textContent = `${fmt(totalOf(selfFiltered()))} / ${fmt(totalFull)}`;
+    });
+    effect(() => {
       const sel = selected();
       for (let b = 0; b < count; b++) {
         const on = sel !== null && sel.includes(b);
@@ -585,13 +604,14 @@ export function createCategoryChart(opts) {
         ? ""
         : describeFilter("borough", sel, null);
     });
+    // "shown" = rows in this category visible in the selection (include-self).
     effect(() => {
-      const fc = filtered();
+      const sc = selfFiltered();
       const b = hoverSig();
       readoutEl.textContent =
         b < 0
           ? "click to filter"
-          : `${labels[b]} — ${fmt(fc[b])} shown · ${fmt(full[b])} total`;
+          : `${labels[b]} — ${fmt(sc[b])} shown · ${fmt(full[b])} total`;
     });
   };
 
@@ -603,14 +623,17 @@ export function createCategoryChart(opts) {
  * (sqrt scale so low counts stay visible); selected cells get an outline.
  *
  * @param opts.full      Int32Array[168] full counts
- * @param opts.filtered  Signal<Int32Array> filtered counts
+ * @param opts.filtered  Signal<Int32Array> filtered counts (own dimension
+ *                       excluded) — drives the cell fills only
+ * @param opts.selfFiltered Signal<Int32Array> counts over the fully filtered
+ *                       set (own dimension included) — header + readout
  * @param opts.selected  Signal<readonly number[] | null> selected cells
  * @param opts.onToggle  (cellIndex) => void — click toggles membership
  * @param opts.onBrush   (cells) => void — live drag-brush commit (bounding box)
  * @param opts.onClear   () => void — double-click clears the dimension
  */
 export function createHeatmap(opts) {
-  const { title, full, filtered, selected, onToggle, onBrush, onClear } = opts;
+  const { title, full, filtered, selfFiltered, selected, onToggle, onBrush, onClear } = opts;
   const CELL_W = (PLOT_W - 26) / HOURS;
   const CELL_H = 12.5;
   const X0 = 26; // room for weekday labels
@@ -804,15 +827,17 @@ export function createHeatmap(opts) {
   svg.addEventListener("pointerleave", onLeave);
 
   const effects = () => {
+    // Cell fills: exclude-self. Header: include-self (see createRangeHistogram).
+    const totalFull = totalOf(full);
     effect(() => {
       const fc = filtered();
-      let shown = 0;
       for (let c = 0; c < CELL_COUNT; c++) {
         const v = fc[c] / max;
         cells[c].setAttribute("fill-opacity", String(0.05 + 0.95 * Math.sqrt(Math.max(0, v))));
-        shown += fc[c];
       }
-      totalEl.textContent = `${fmt(shown)} / ${fmt(totalOf(full))}`;
+    });
+    effect(() => {
+      totalEl.textContent = `${fmt(totalOf(selfFiltered()))} / ${fmt(totalFull)}`;
     });
     effect(() => {
       const sel = selected();
@@ -824,15 +849,16 @@ export function createHeatmap(opts) {
         ? ""
         : describeFilter("cell", sel, null);
     });
+    // "shown" = rows in this cell visible in the selection (include-self).
     effect(() => {
-      const fc = filtered();
+      const sc = selfFiltered();
       const c = hoverSig();
       if (c < 0) {
         readoutEl.textContent = "hover the grid";
       } else {
         const wd = Math.floor(c / HOURS);
         const h = c % HOURS;
-        readoutEl.textContent = `${WEEKDAYS[wd]} ${String(h).padStart(2, "0")}:00 — ${fmt(fc[c])} shown · ${fmt(full[c])} total`;
+        readoutEl.textContent = `${WEEKDAYS[wd]} ${String(h).padStart(2, "0")}:00 — ${fmt(sc[c])} shown · ${fmt(full[c])} total`;
       }
     });
   };
