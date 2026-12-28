@@ -355,6 +355,47 @@ test("dashboard brush gestures", async (t) => {
       assert.notEqual(band.x, oldX, "the filter was replaced, not moved");
     });
 
+    await t.test("click inside the selection clears it; outside starts a new single bin", async () => {
+      // The reported bug: with a range brushed, the first click INSIDE the
+      // selection collapsed it to one bin at the click point. It must clear
+      // the dimension in ONE click instead.
+      await clearAll();
+      await brushFare(8, 12);
+      ptr(fareSvg, "pointerdown", fareBinX(10));
+      ptr(fareSvg, "pointermove", fareBinX(10) + 2); // below slop: the click path
+      ptr(fareSvg, "pointerup", fareBinX(10) + 2);
+      await settle();
+      assert.equal(chips().length, 0, "click inside the brushed range clears in one click");
+      assert.equal(bandOf(fareSvg).visible, false, "band hidden after the clear");
+
+      // Outside the selection the existing convention stands: a click selects
+      // that single bin (replacing the selection), and a click on the
+      // resulting single bin toggles it off — both preserved.
+      await clearAll();
+      await brushFare(8, 10);
+      ptr(fareSvg, "pointerdown", fareBinX(20));
+      ptr(fareSvg, "pointermove", fareBinX(20) + 2);
+      ptr(fareSvg, "pointerup", fareBinX(20) + 2);
+      await settle();
+      assert.equal(chips().length, 1, "click outside the selection picks the single bin");
+      ptr(fareSvg, "pointerdown", fareBinX(20));
+      ptr(fareSvg, "pointermove", fareBinX(20) + 2);
+      ptr(fareSvg, "pointerup", fareBinX(20) + 2);
+      await settle();
+      assert.equal(chips().length, 0, "click on the single bin toggles it off");
+
+      // … and drags above the slop threshold still brush — the click path
+      // never hijacks a drag, inside or outside the current selection.
+      await clearAll();
+      await brushFare(8, 10);
+      ptr(fareSvg, "pointerdown", fareBinX(9));
+      ptr(fareSvg, "pointermove", fareBinX(16)); // above slop inside the band: MOVE the band
+      await settle();
+      ptr(fareSvg, "pointerup", fareBinX(16));
+      await settle();
+      assert.equal(chips().length, 1, "a drag inside the band still manipulates it");
+    });
+
     await t.test("double-click clears the dimension", async () => {
       fareSvg.dispatchEvent(new dom.window.MouseEvent("dblclick", { bubbles: true }));
       await settle();

@@ -35,14 +35,16 @@
 import { effect, effectScope, html, signal } from "@orditojs/core";
 import { WEEKDAYS, CELL_COUNT, HOURS, WEEK, describeFilter } from "./filters.js";
 
-/** SVG coordinate system shared by all charts. Kept short so a full chart
- *  panel (header + svg + readout) lands at ~150–190px on screen: the grid
- *  panel renders VB_W across ~400–460 client px, so VB_H ≈ 104 lands the
- *  plot at ~125–140px. */
+/** SVG coordinate system shared by all charts: every chart is VB_W wide and
+ *  lays out its geometry in real viewBox units; VB_H is the DEFAULT height
+ *  (the authored design). At render time each chart's viewBox height adapts
+ *  to its slot's pixel aspect via adaptiveViewBox — the panel floor is a
+ *  fixed min-height in CSS, so panel heights never depend on the svg. */
 const VB_W = 340;
 const VB_H = 104;
-/** Plot area inside the viewBox (room for the x-axis labels below). Side
- *  margins sit on the tight end of the scale so the plot fills the panel. */
+/** Plot area inside the DEFAULT viewBox (room for the x-axis labels below).
+ *  At adaptive heights the plot band is plotHeight(vbH); these constants
+ *  anchor the authored defaults (and every jsdom test). */
 const PLOT_X = 4;
 const PLOT_W = VB_W - PLOT_X - 4;
 const PLOT_Y = 3;
@@ -268,12 +270,14 @@ export function createRangeHistogram(opts) {
   const max = Math.max(1, ...full);
 
   // ----- build the static svg skeleton --------------------------------------
+  // The svg fills its panel: the viewBox HEIGHT adapts to the slot's real
+  // pixel aspect (adaptiveViewBox) and every y-coordinate below is derived
+  // from the current vbH — bars are laid out in real units, never stretched.
   const svg = svgEl("svg", {
     viewBox: `0 0 ${VB_W} ${VB_H}`,
     class: "chart-svg",
     role: "img",
     "aria-label": title,
-    preserveAspectRatio: "none",
   });
   const fullBars = [];
   const filterBars = [];
@@ -281,10 +285,14 @@ export function createRangeHistogram(opts) {
   const gFilter = svgEl("g");
   svg.appendChild(gFull);
   svg.appendChild(gFilter);
+  const fullFrac = [];
+  let filterCounts = null; // last exclude-self counts (effects write; relayout redraws)
+  let curVbH = VB_H;       // current viewBox height (adaptive; defaults in jsdom)
   for (let b = 0; b < count; b++) {
     const x = PLOT_X + b * binW;
     const w = Math.max(1, binW - (binW > 4 ? 1.5 : 0.5));
-    const fh = (full[b] / max) * PLOT_H;
+    fullFrac.push(full[b] / max);
+    const fh = fullFrac[b] * PLOT_H;
     const fullBar = svgEl("rect", {
       x: x + 0.25, y: PLOT_Y + PLOT_H - fh, width: w, height: fh, rx: 1,
       class: "bar-full",
@@ -304,12 +312,16 @@ export function createRangeHistogram(opts) {
     visibility: "hidden",
   });
   svg.appendChild(band);
+  let selNow = null;
   const renderBand = (sel) => {
+    selNow = sel;
     if (sel === null) {
       band.setAttribute("visibility", "hidden");
     } else {
       band.setAttribute("x", String(PLOT_X + sel[0] * binW));
       band.setAttribute("width", String((sel[1] - sel[0] + 1) * binW));
+      band.setAttribute("y", String(PLOT_Y));
+      band.setAttribute("height", String(plotHeight(curVbH)));
       band.setAttribute("visibility", "visible");
     }
   };
@@ -325,6 +337,32 @@ export function createRangeHistogram(opts) {
   axisEnd.textContent = label(count - 1);
   svg.appendChild(axis);
   svg.appendChild(axisEnd);
+
+  // ----- adaptive height: relayout everything y-dependent -------------------
+  const renderFilterBars = () => {
+    const ph = plotHeight(curVbH);
+    for (let b = 0; b < count; b++) {
+      const v = filterCounts === null ? 0 : filterCounts[b];
+      const h = (v / max) * ph;
+      filterBars[b].setAttribute("y", String(PLOT_Y + ph - h));
+      filterBars[b].setAttribute("height", String(h));
+    }
+  };
+  const relayout = (vbH) => {
+    curVbH = vbH;
+    const ph = plotHeight(vbH);
+    for (let b = 0; b < count; b++) {
+      const fh = fullFrac[b] * ph;
+      fullBars[b].setAttribute("y", String(PLOT_Y + ph - fh));
+      fullBars[b].setAttribute("height", String(fh));
+    }
+    axis.setAttribute("y", String(vbH - 3));
+    axisEnd.setAttribute("y", String(vbH - 3));
+    renderFilterBars();
+    renderBand(selNow);
+  };
+  const vbNow = adaptiveViewBox(svg, relayout);
+  curVbH = vbNow();
 
   // ----- reactive state ------------------------------------------------------
   const hoverSig = signal(-1);
@@ -353,12 +391,8 @@ export function createRangeHistogram(opts) {
   const effects = () => {
     // Accent bars: exclude-self counts (own dimension unfiltered-by-itself).
     effect(() => {
-      const fc = filtered();
-      for (let b = 0; b < count; b++) {
-        const h = (fc[b] / max) * PLOT_H;
-        filterBars[b].setAttribute("y", String(PLOT_Y + PLOT_H - h));
-        filterBars[b].setAttribute("height", String(h));
-      }
+      filterCounts = filtered();
+      renderFilterBars();
     });
     // Header count: include-self — the rows the selection actually keeps,
     // this chart's own filter included.
@@ -410,7 +444,7 @@ export function createRangeHistogram(opts) {
   const hitTest = (e) => {
     const sel = selected();
     if (sel === null) return null;
-    const p = pointerInVB(svg, e, VB_H);
+    const p = pointerInVB(svg, e, vbNow());
     if (p === null) return null;
     const tol = EDGE_GRAB_PX * p.kx;
     const left = PLOT_X + sel[0] * binW;
@@ -440,7 +474,15 @@ export function createRangeHistogram(opts) {
     select: (a, b) => [Math.min(a, b), Math.max(a, b)],
     preview: renderBand,
     onBrush,
-    onClick: (b) => onPick([b, b]), // single-bin click (the app toggles it off)
+    // Click conventions: a click INSIDE the active selection clears it in
+    // one click; a click outside selects that single bin (and a click on
+    // the resulting single bin clears it via the app's same-range toggle);
+    // drags above the slop threshold still brush. Double-click clears too.
+    onClick: (b) => {
+      const sel = selected();
+      if (sel !== null && b >= sel[0] && b <= sel[1]) onClear();
+      else onPick([b, b]);
+    },
     onClear,
     hitTest,
     dragHit,
@@ -462,6 +504,49 @@ function totalOf(xs) {
   for (const x of xs) t += x;
   return t;
 }
+
+/**
+ * Adaptive viewBox height — the map's fitViewBox pattern applied to the
+ * chart family. The chart lays out in a VB_W-wide coordinate system whose
+ * HEIGHT follows the slot's real pixel aspect: viewBox becomes
+ * `0 0 VB_W vbH` with vbH = VB_W * slotH / slotW, so the render scale is
+ * uniform on both axes and the chart fills the panel exactly at ANY panel
+ * aspect — no letterbox bands, and NO anisotropic stretching (the geometry
+ * is relaid out in real units through `relayout`, not scaled). The svg
+ * carries the default preserveAspectRatio, so any accidental mismatch
+ * letterboxes visibly instead of silently distorting bars.
+ *
+ * jsdom / unmeasured slots keep the default viewBox height (geometry as
+ * authored) and have no ResizeObserver — the factory's hit tests, effects
+ * and pointer mapping all read the CURRENT vbH through the getter.
+ *
+ * @param svg      the chart <svg>
+ * @param relayout (vbH) => void — redraw the geometry for the new height
+ * @returns () => number  the current viewBox height
+ */
+function adaptiveViewBox(svg, relayout) {
+  let vbH = Number(svg.getAttribute("viewBox").split(/\s+/)[3]);
+  const fit = () => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return; // unmeasured: keep defaults
+    const next = Math.max(48, Math.round((VB_W * rect.height) / rect.width));
+    if (next === vbH) return;
+    vbH = next;
+    svg.setAttribute("viewBox", `0 0 ${VB_W} ${vbH}`);
+    relayout(vbH);
+  };
+  fit();
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(fit).observe(svg);
+  }
+  return () => vbH;
+}
+
+/** Plot height for a given viewBox height: the plot fills everything
+ *  between the top margin and the axis-label band (defaults: 104 - 3 - 15
+ *  = 86, the authored PLOT_H). */
+const plotHeight = (vbH) => vbH - PLOT_Y - 15;
+
 
 /**
  * Category bar chart (boroughs), horizontal: category names right-aligned
@@ -490,9 +575,13 @@ export function createCategoryChart(opts) {
   const LBL_W = 58;                    // label column (right edge of names)
   const BX = LBL_W + 8;                // bar axis (baseline) x
   const BAR_MAX_W = VB_W - BX - 30;    // gutter for the end-of-bar value label
-  const rowH = PLOT_H / count;
-  const barH = Math.min(9, rowH - 3.5);
   const max = Math.max(1, ...full);
+  // Adaptive height: the rows split the CURRENT plot height (plotHeight of
+  // the adaptive viewBox) — default 86 for the authored 104 viewBox.
+  let curVbH = VB_H;
+  const rowHOf = (vbH) => plotHeight(vbH) / count;
+  let rowH = rowHOf(curVbH);
+  let barH = Math.min(9, rowH - 3.5);
   const rowY = (i) => PLOT_Y + i * rowH + (rowH - barH) / 2;
   const rowMid = (i) => PLOT_Y + i * rowH + rowH / 2;
 
@@ -501,15 +590,18 @@ export function createCategoryChart(opts) {
     class: "chart-svg",
     role: "img",
     "aria-label": title,
-    preserveAspectRatio: "none",
   });
   // Baseline axis: one vertical hairline the bars grow from — reads as an
   // axis, not as a card edge.
-  svg.appendChild(svgEl("line", {
+  const axisLine = svgEl("line", {
     x1: BX, y1: PLOT_Y, x2: BX, y2: PLOT_Y + PLOT_H,
     stroke: "#ffffff2e", "stroke-width": 0.7,
-  }));
+  });
+  svg.appendChild(axisLine);
   const filterBars = [];
+  const fullBars = [];
+  const valueLabels = [];
+  const nameLabels = [];
   for (let b = 0; b < count; b++) {
     const fw = (full[b] / max) * BAR_MAX_W;
     const fb = svgEl("rect", {
@@ -521,6 +613,7 @@ export function createCategoryChart(opts) {
     svg.appendChild(fb);
     svg.appendChild(rb);
     filterBars.push(rb);
+    fullBars.push(fb);
     // Value label: the full-dataset count, just past the bar end.
     const vl = svgEl("text", {
       x: BX + fw + 3, y: rowMid(b) + 2.4,
@@ -529,6 +622,7 @@ export function createCategoryChart(opts) {
     });
     vl.textContent = fmtCompact(full[b]);
     svg.appendChild(vl);
+    valueLabels.push(vl);
     // Row label: the category name, right-aligned in the label column.
     const t = svgEl("text", {
       x: LBL_W, y: rowMid(b) + 2.6, class: "axis", "text-anchor": "end",
@@ -536,6 +630,7 @@ export function createCategoryChart(opts) {
     });
     t.textContent = labels[b];
     svg.appendChild(t);
+    nameLabels.push(t);
   }
   // Translucent brush overlay band over the brushed rows.
   const band = svgEl("rect", {
@@ -554,6 +649,26 @@ export function createCategoryChart(opts) {
     band.setAttribute("height", String((hi - lo + 1) * rowH));
     band.setAttribute("visibility", "visible");
   };
+  // ----- adaptive height: relayout every row against the current plot height
+  const relayout = (vbH) => {
+    curVbH = vbH;
+    rowH = rowHOf(vbH);
+    barH = Math.min(9, rowH - 3.5);
+    axisLine.setAttribute("y2", String(PLOT_Y + plotHeight(vbH)));
+    for (let b = 0; b < count; b++) {
+      for (const el of [fullBars[b], filterBars[b]]) {
+        el.setAttribute("y", String(rowY(b)));
+        el.setAttribute("height", String(barH));
+      }
+      valueLabels[b].setAttribute("y", String(rowMid(b) + 2.4));
+      nameLabels[b].setAttribute("y", String(rowMid(b) + 2.6));
+    }
+    renderBand(selected());
+  };
+  const vbNow = adaptiveViewBox(svg, relayout);
+  curVbH = vbNow();
+  rowH = rowHOf(curVbH);
+  barH = Math.min(9, rowH - 3.5);
 
   const hoverSig = signal(-1);
   const totalFull = totalOf(full);
@@ -583,7 +698,7 @@ export function createCategoryChart(opts) {
   const posFromEvent = (e) => {
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
-    const y = (e.clientY - rect.top) * (VB_H / rect.height);
+    const y = (e.clientY - rect.top) * (vbNow() / rect.height);
     const b = Math.floor((y - PLOT_Y) / rowH);
     return b < 0 ? 0 : b >= count ? count - 1 : b;
   };
@@ -600,7 +715,7 @@ export function createCategoryChart(opts) {
   const hitTest = (e) => {
     const sel = selected();
     if (sel === null || sel.length === 0) return null;
-    const p = pointerInVB(svg, e, VB_H);
+    const p = pointerInVB(svg, e, vbNow());
     if (p === null) return null;
     const tol = EDGE_GRAB_PX * p.ky;
     const [lo, hi] = spanOf(sel);
@@ -706,31 +821,33 @@ export function createHeatmap(opts) {
   // render scale so labels land at ~10px on screen.
   const X0 = 16; // room for weekday labels
   const CELL_W = (VB_W - X0 - 6) / HOURS;
-  const CELL_H = 12;
   const Y0 = 3;
-  const HEAT_VB_H = VB_H;
   const HEAT_FONT = 6;
   const max = Math.max(1, ...full);
-
+  // Adaptive height: the seven rows split the current plot height minus the
+  // hour-label band (default: (104 - 3 - 17) / 7 = 12 per row).
+  let curVbH = VB_H;
+  let cellH = (VB_H - 20) / WEEK;
   const svg = svgEl("svg", {
-    viewBox: `0 0 ${VB_W} ${HEAT_VB_H}`,
+    viewBox: `0 0 ${VB_W} ${VB_H}`,
     class: "chart-svg heatmap",
     role: "img",
     "aria-label": title,
-    preserveAspectRatio: "none",
   });
   const cells = [];
+  const dayLabels = [];
   for (let wd = 0; wd < 7; wd++) {
     const label = svgEl("text", {
-      x: X0 - 3, y: Y0 + wd * CELL_H + CELL_H - 3, class: "axis",
+      x: X0 - 3, y: Y0 + wd * cellH + cellH - 3, class: "axis",
       "text-anchor": "end", "font-size": HEAT_FONT,
     });
     label.textContent = WEEKDAYS[wd];
     svg.appendChild(label);
+    dayLabels.push(label);
     for (let h = 0; h < HOURS; h++) {
       const cell = svgEl("rect", {
-        x: X0 + h * CELL_W + 0.4, y: Y0 + wd * CELL_H + 0.4,
-        width: CELL_W - 0.8, height: CELL_H - 0.8, class: "heat-cell",
+        x: X0 + h * CELL_W + 0.4, y: Y0 + wd * cellH + 0.4,
+        width: CELL_W - 0.8, height: cellH - 0.8, class: "heat-cell",
       });
       const v = full[wd * HOURS + h] / max;
       cell.setAttribute("fill-opacity", String(0.05 + 0.95 * Math.sqrt(v)));
@@ -738,13 +855,15 @@ export function createHeatmap(opts) {
       cells.push(cell);
     }
   }
+  const hourLabels = [];
   for (let h = 0; h < HOURS; h += 3) {
     const label = svgEl("text", {
-      x: X0 + h * CELL_W + CELL_W / 2, y: Y0 + WEEK * CELL_H + 12,
+      x: X0 + h * CELL_W + CELL_W / 2, y: Y0 + WEEK * cellH + 12,
       class: "axis", "text-anchor": "middle", "font-size": HEAT_FONT,
     });
     label.textContent = `${String(h).padStart(2, "0")}`;
     svg.appendChild(label);
+    hourLabels.push(label);
   }
   // Translucent brush overlay band over the brushed bounding box.
   const band = svgEl("rect", {
@@ -760,18 +879,42 @@ export function createHeatmap(opts) {
     h0: Math.min(a % HOURS, b % HOURS),
     h1: Math.max(a % HOURS, b % HOURS),
   });
+  let selNow = null;
   const renderBand = (sel) => {
+    selNow = sel;
     if (sel === null || sel.length === 0) {
       band.setAttribute("visibility", "hidden");
       return;
     }
     const { wd0, wd1, h0, h1 } = spanBox(sel[0], sel[sel.length - 1]);
     band.setAttribute("x", String(X0 + h0 * CELL_W));
-    band.setAttribute("y", String(Y0 + wd0 * CELL_H));
+    band.setAttribute("y", String(Y0 + wd0 * cellH));
     band.setAttribute("width", String((h1 - h0 + 1) * CELL_W));
-    band.setAttribute("height", String((wd1 - wd0 + 1) * CELL_H));
+    band.setAttribute("height", String((wd1 - wd0 + 1) * cellH));
     band.setAttribute("visibility", "visible");
   };
+  // ----- adaptive height: relayout every row against the current cell
+  // height. Declared after renderBand so the first synchronous fit (measured
+  // layouts) has the whole drawing defined.
+  const relayout = (vbH) => {
+    curVbH = vbH;
+    cellH = (vbH - 20) / WEEK;
+    for (let wd = 0; wd < WEEK; wd++) {
+      dayLabels[wd].setAttribute("y", String(Y0 + wd * cellH + cellH - 3));
+      for (let h = 0; h < HOURS; h++) {
+        const c = cells[wd * HOURS + h];
+        c.setAttribute("y", String(Y0 + wd * cellH + 0.4));
+        c.setAttribute("height", String(cellH - 0.8));
+      }
+    }
+    for (const label of hourLabels) {
+      label.setAttribute("y", String(Y0 + WEEK * cellH + 12));
+    }
+    renderBand(selNow);
+  };
+  const vbNow = adaptiveViewBox(svg, relayout);
+  curVbH = vbNow();
+  cellH = (curVbH - 20) / WEEK;
 
   const hoverSig = signal(-1);
   const body = html`
@@ -800,9 +943,9 @@ export function createHeatmap(opts) {
     const rect = svg.getBoundingClientRect();
     if (rect.width === 0) return null;
     const x = (e.clientX - rect.left) * (VB_W / rect.width);
-    const y = (e.clientY - rect.top) * (HEAT_VB_H / rect.height);
+    const y = (e.clientY - rect.top) * (vbNow() / rect.height);
     const h = Math.floor((x - X0) / CELL_W);
-    const wd = Math.floor((y - Y0) / CELL_H);
+    const wd = Math.floor((y - Y0) / cellH);
     const hc = h < 0 ? 0 : h >= HOURS ? HOURS - 1 : h;
     const wdc = wd < 0 ? 0 : wd >= WEEK ? WEEK - 1 : wd;
     return wdc * HOURS + hc;
@@ -835,13 +978,13 @@ export function createHeatmap(opts) {
   const hitTest = (e) => {
     const sel = selected();
     if (sel === null || sel.length === 0) return null;
-    const p = pointerInVB(svg, e, HEAT_VB_H);
+    const p = pointerInVB(svg, e, vbNow());
     if (p === null) return null;
     const base = boxOf(sel);
     const bx = X0 + base.h0 * CELL_W;
     const bw = (base.h1 - base.h0 + 1) * CELL_W;
-    const by = Y0 + base.wd0 * CELL_H;
-    const bh = (base.wd1 - base.wd0 + 1) * CELL_H;
+    const by = Y0 + base.wd0 * cellH;
+    const bh = (base.wd1 - base.wd0 + 1) * cellH;
     const tolX = EDGE_GRAB_PX * p.kx;
     const tolY = EDGE_GRAB_PX * p.ky;
     const inX = p.x >= bx && p.x <= bx + bw;

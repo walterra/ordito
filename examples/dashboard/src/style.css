@@ -250,14 +250,16 @@ code {
 /* ---- charts --------------------------------------------------------------- */
 
 /* Charts: the pickup map is the wide left column (spanning both chart
-   rows), the four statistical charts sit in a 2×2 grid in the middle
-   (fare + borough bars left, hour-of-day + the weekday×hour heatmap right),
-   and the far-right column stacks the two smaller dimensions (pax over
-   distance). Every chart panel is the same height (identical 340×104
-   viewBoxes), so the rows stay even. */
+   rows); the chart columns to its right are EQUAL-width (each 1fr — they
+   can never drift apart again) and the far-right column stacks the two
+   smaller dimensions (pax over distance). Every chart panel is the same
+   height, and each svg fills its panel at ANY panel aspect: the viewBox
+   height adapts to the slot's real pixel aspect (adaptiveViewBox in
+   charts.js), so the geometry is laid out in real units — no letterbox
+   bands, no anisotropic stretching. */
 .charts {
   display: grid;
-  grid-template-columns: 380px repeat(2, minmax(0, 1fr)) 280px;
+  grid-template-columns: 380px repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 .chart-map { grid-column: 1; grid-row: 1 / span 2; }
@@ -299,9 +301,13 @@ code {
 /* Split readout ("shown / total"): the "total" side sits back, "shown"
    keeps the accent read. */
 .chart-total .chart-total-dim { color: var(--muted); }
-.chart-svg-slot { width: 100%; }
+/* Every chart slot flexes to fill its panel and carries a fixed pixel
+   floor — panel heights are min-height-driven, never aspect-driven, so they
+   are identical across widths and across filter/hover states (the svg's
+   adaptive viewBox follows the slot; the slot never follows the svg). */
+.chart-svg-slot { width: 100%; flex: 1 1 0; min-height: 150px; min-width: 0; }
 .chart-svg {
-  width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none;
+  width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none;
   /* brushing must never select page text */
   user-select: none; -webkit-user-select: none;
 }
