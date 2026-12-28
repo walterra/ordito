@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.1
+
+### Patch Changes
+
+- [#136](https://github.com/walterra/ordito/pull/136) [`949a16f`](https://github.com/walterra/ordito/commit/949a16ff6eb54eaae89f29d0959c82963fe48413) - fix(interop): mountIslands now matches a marker on the scan root itself
+
+  `querySelectorAll` never includes the element it is called on, so when the
+  scan root carried the `data-ordito-island` marker — the natural host
+  pattern of a framework mounting an island into its own container ref —
+  the island was silently skipped. The scan now matches the root before
+  descending; `mountIslands(el)` behaves like `mountIslands()` for a
+  marker-carrying `el`. Fixes #135.
+
 ## 0.11.0
 
 ### Minor Changes
