@@ -226,6 +226,8 @@ npx changeset      # add a changeset to any PR that changes shipped behavior
 
 Package-local work: `pnpm --filter @orditojs/core <script>` (or `--filter @orditojs/arrow`).
 
+For contributor and AI coding-agent conventions — hard rules, release discipline, verify-first expectations — see [AGENTS.md](AGENTS.md).
+
 ## License
 
 MIT
