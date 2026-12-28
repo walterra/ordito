@@ -24,6 +24,12 @@ importers:
         specifier: ^7.8.6
         version: 7.8.6
 
+  examples/kanban:
+    devDependencies:
+      '@orditojs/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   packages/arrow:
     devDependencies:
       '@orditojs/core':

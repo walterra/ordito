@@ -1,0 +1,14 @@
+{
+  "name": "kanban-example",
+  "private": true,
+  "version": "0.0.0",
+  "description": "drag-and-drop kanban example — virtualized columns, keyboard DnD, transient drag layer; test-only workspace dep on @orditojs/core (the browser code resolves it through the import map)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@orditojs/core": "workspace:*"
+  }
+}
