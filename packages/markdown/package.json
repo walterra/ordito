@@ -40,7 +40,6 @@
     "build": "tsc -b tsconfig.build.json"
   },
   "dependencies": {
-    "@orditojs/core": "workspace:^",
     "rehype-sanitize": "^6.0.0",
     "rehype-stringify": "^10.0.0",
     "remark-gfm": "^4.0.0",
@@ -48,7 +47,11 @@
     "remark-rehype": "^11.0.0",
     "unified": "^11.0.5"
   },
+  "peerDependencies": {
+    "@orditojs/core": ">=0.9.0 <0.11.0"
+  },
   "devDependencies": {
+    "@orditojs/core": "workspace:^",
     "@types/node": "^24.0.0",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.0"

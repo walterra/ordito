@@ -144,8 +144,8 @@ pnpm workspace monorepo, released with changesets (each package published from `
 
 ```
 packages/core          @orditojs/core          — the framework (barrel + deep entry points, see below)
-packages/arrow         @orditojs/arrow         — Arrow IPC stream reader (depends on core)
-packages/icons         @orditojs/icons         — tree-shakable icon components (depends on core)
+packages/arrow         @orditojs/arrow         — Arrow IPC stream reader (peer of core)
+packages/icons         @orditojs/icons         — tree-shakable icon components (peer of core)
 packages/markdown      @orditojs/markdown      — first-party markdown renderer (CommonMark + GFM, sanitized)
 packages/ui-components @orditojs/ui-components — component kit: button, modal, dropdown, popover, tabs, field, navbar
 packages/testing       @orditojs/testing       — testing companion: RTL-dom queries over core's deterministic primitives
@@ -168,6 +168,48 @@ packages/testing       @orditojs/testing       — testing companion: RTL-dom qu
 | `@orditojs/core/testing` | first-party deterministic test helpers |
 
 Bundlers tree-shake the barrel (`sideEffects: false`), so the barrel import costs nothing extra — but deep entries are the story for consumers **without** a bundler (or with a conservative resolver): plain `import { signal } from "@orditojs/core/kernel"` in Node resolves straight to the kernel module, no build step. Each entry is typed; an entry-resolution guard (`packages/core/test/deep-exports.test.ts`) pins every entry against the built dist.
+
+## Single core instance — companions peer-depend on core
+
+Every companion package (`arrow`, `icons`, `markdown`, `testing`, `ui-components`)
+declares `@orditojs/core` as a **peer dependency**, range `>=0.9.0 <0.11.0`:
+
+```
+peerDependencies:  "@orditojs/core": ">=0.9.0 <0.11.0"   # what YOUR app must provide
+devDependencies:   "@orditojs/core": "workspace:^"        # what CI tests against (built in-repo)
+```
+
+The kernel's identity is load-bearing — signals and effects only interact within
+ONE module instance of core — so your app must pin exactly one core version and
+every companion must share it. The peer declaration makes that the installer's
+job instead of silently installing a second, version-pinned copy under a
+companion (the failure mode: companions register effects on their own core copy
+that never retrigger your signals — empty renders, no error). Core's
+`peerDependenciesMeta` is deliberately absent: every companion is non-functional
+without core, so it is never an optional peer.
+
+**What the range means.** CI builds and tests each companion against the
+workspace core (currently 0.10.x — that is the version the range is
+"tested against"). `>=0.9.0` is the floor: core has removed nothing the
+companions use since 0.9.0. `<0.11.0` is the ceiling: the range is not claimed
+past the newest minor CI has run, so a core 0.11 release requires re-running the
+companion suites and re-cutting the companions with a widened range.
+
+**Dedupe recipe for strict installers (pnpm).** If your app pins a core version
+the companions' peer range can't satisfy (e.g. you bump core to 0.11.x), dedupe
+the whole tree onto your version and re-test:
+
+```yaml
+# pnpm-workspace.yaml
+overrides:
+  '@orditojs/core': '<the version your app pins>'
+```
+
+then reinstall. Core minor bumps require this host-side reconciliation until the
+companions ship a widened range. As a safety net, core stamps a
+well-known runtime registry (`Symbol.for("@orditojs/core")`) at load: if a
+SECOND core instance loads anyway, it `console.warn`s once with this recipe —
+detect-and-warn only, no behavior change.
 
 ## Development
 

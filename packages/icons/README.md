@@ -2,7 +2,7 @@
 
 Tree-shakable icon components for [ordito](https://github.com/walterra/ordito). Every icon is a plain function returning a live `TemplateResult` — composable inside `html`, `keyed()` lists and SSR — with style hooks that are ordinary values **or signals**, so theme-driven recoloring rides the reactive graph and wakes exactly one binding.
 
-Zero runtime dependencies beyond `@orditojs/core`. Part of the ordito monorepo; released in lockstep via changesets.
+Zero runtime dependencies — `@orditojs/core` is a peer dependency (one shared kernel instance). Part of the ordito monorepo; released in lockstep via changesets.
 
 ## Usage
 
@@ -80,3 +80,17 @@ It emits `src/<set>/<name>.ts` per SVG (named + default export, the icon's path 
   "./*":          "dist/*.js"
 }
 ```
+
+## Single core instance — `@orditojs/core` is a peer dependency
+
+`@orditojs/icons` declares `@orditojs/core` as a **peer dependency** (`>=0.9.0 <0.11.0`): your app pins one core version and this package uses that exact instance. The kernel identity is load-bearing — signals and effects only interact within ONE module instance — so a second core copy fails silently: effects registered here never retrigger your app's signals.
+
+If your package manager resolves a second copy anyway (e.g. after your app bumps core past the range), dedupe with an override and re-test:
+
+```yaml
+# pnpm-workspace.yaml
+overrides:
+  '@orditojs/core': '<the version your app pins>'
+```
+
+A runtime guard in core `console.warn`s once when a duplicate instance is detected. Range rationale: the monorepo README's "Single core instance" section (CI tests companions against the workspace core, currently 0.10.x).

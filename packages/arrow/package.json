@@ -1,7 +1,7 @@
 {
   "name": "@orditojs/arrow",
   "version": "0.1.3",
-  "description": "First-party Arrow IPC stream reader for ordito: arrowTable() decodes Arrow IPC streams into zero-copy ordito Tables. No runtime dependencies beyond @orditojs/core.",
+  "description": "First-party Arrow IPC stream reader for ordito: arrowTable() decodes Arrow IPC streams into zero-copy ordito Tables. Zero runtime dependencies: @orditojs/core is a peer dependency (one shared kernel instance).",
   "keywords": [
     "arrow",
     "apache-arrow",
@@ -42,10 +42,11 @@
     "build": "tsc -b tsconfig.build.json",
     "fixtures": "node tools/fixtures/generate-arrow.mjs"
   },
-  "dependencies": {
-    "@orditojs/core": "workspace:^"
+  "peerDependencies": {
+    "@orditojs/core": ">=0.9.0 <0.11.0"
   },
   "devDependencies": {
+    "@orditojs/core": "workspace:^",
     "@types/node": "^24.0.0",
     "apache-arrow": "^21.2.0",
     "typescript": "^5.9.0"
