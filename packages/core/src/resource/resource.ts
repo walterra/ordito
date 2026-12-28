@@ -88,11 +88,25 @@ export function resource<T>(
     const controller = new AbortController();
     entry.controller = controller;
     entry.forced = forced;
+    // The bookkeeping fields are cleared BEFORE the state write is committed,
+    // never after (a post-commit `finally` is too late). Subscribers that
+    // observe the commit synchronously — a computed's eager refresh runs the
+    // resource's read() right inside `stateSignal.set` — must see a consistent
+    // entry: a fetch that has settled is no longer inflight. Clearing after
+    // the write let a read during the commit skip its background revalidation
+    // (the `inflight === undefined` guard saw a settled-but-not-yet-cleared
+    // fetch), which could stick the entry at "stale" forever with nothing to
+    // revalidate it and no later reader to wake it. Superseded (or cache
+    // cleared) fetches never reach these branches (the controller check
+    // fails), so they leave the newer fields alone.
     const promise = (async (): Promise<ResourceState<T>> => {
       try {
         const data = await fetcher(controller.signal);
         if (entry.controller === controller) {
           entry.updatedAt = clock();
+          entry.inflight = undefined;
+          entry.controller = undefined;
+          entry.forced = false;
           entry.stateSignal.set({
             status: "fresh",
             data,
@@ -103,19 +117,15 @@ export function resource<T>(
       } catch (error) {
         if (entry.controller === controller) {
           const previous = entry.stateSignal.peek();
+          entry.inflight = undefined;
+          entry.controller = undefined;
+          entry.forced = false;
           entry.stateSignal.set({
             status: "errored",
             data: previous.data,
             error,
             updatedAt: entry.updatedAt,
           });
-        }
-      } finally {
-        // Superseded (or cache cleared) fetches leave the newer fields alone.
-        if (entry.controller === controller) {
-          entry.inflight = undefined;
-          entry.controller = undefined;
-          entry.forced = false;
         }
       }
       return entry.stateSignal.peek();

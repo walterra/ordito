@@ -1,0 +1,5 @@
+---
+"@orditojs/core": patch
+---
+
+fix(resource): clear a settled fetch's bookkeeping before committing its state, so a read woken inside the commit can revalidate instead of sticking the entry stale forever. `stateSignal.set()` runs dependents' eager recomputes synchronously, and a computed that reads a `resource()` re-reads it right inside the commit — previously `inflight`/`controller` were only cleared afterwards (in a `finally`), so the re-read saw the already-settled fetch as still inflight, skipped its background refresh (`swr` window expired), and marked the entry stale with nothing to revalidate it. With `swr: 0` (the default) the window expires on the next millisecond tick, which made `resource()` renders intermittently stick at their non-fresh state — surfacing as the `waitFor` flake in `@orditojs/core/testing` (core's `settle`/`waitFor` and `@orditojs/testing`'s `findBy*` poll a graph that never changed). The commit-order fix is covered by two deterministic regression tests (injectable clock drives the expiry exactly during the commit).

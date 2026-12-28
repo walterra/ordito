@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { computed } from "../src/kernel/signal.ts";
 import { effect } from "../src/kernel/effect.ts";
 import {
   resource,
@@ -192,6 +193,51 @@ test("resource: swr window — reads outside it go stale and trigger one backgro
   t = 1250;
   assert.equal(r().status, "fresh");
   assert.equal(calls, 2);
+});
+
+test("resource: a read woken inside the settle commit revalidates instead of sticking stale (regression)", async () => {
+  const d = deferred<string>();
+  let fetches = 0;
+  // A clock that advances 1ms per call while the settle commit is observed:
+  // the entry stamps updatedAt from one call, and the tracked read the commit
+  // wakes sees the data one call (1ms) older than the swr=0 window allows —
+  // expired exactly during the commit. Afterwards the clock freezes.
+  let ticks = 0;
+  const now = (): number => {
+    ticks += 1;
+    return ticks <= 3 ? 1000 + ticks : 9000;
+  };
+  const r = resource(
+    async () => {
+      fetches += 1;
+      return d.promise;
+    },
+    { key: "settle-commit-read", swr: 0, now },
+  );
+
+  // The computed wakes on every commit and recomputes eagerly inside the
+  // state write — so its resource read runs synchronously during the commit,
+  // while the fetch's own bookkeeping is still being torn down.
+  const label = computed(() => r().status);
+  const seen: string[] = [];
+  effect(() => {
+    seen.push(label());
+  });
+
+  assert.equal(fetches, 1);
+  d.resolve("landed");
+  await tick();
+
+  // The read that expired during the commit must have kicked its background
+  // revalidation (a second fetch), which lands fresh: the entry must never
+  // stick at "stale" with no inflight fetch to revalidate it. (Before the
+  // fix, the guard skipped the refresh because the settled fetch still
+  // counted as inflight, and the entry stuck stale forever.)
+  assert.equal(fetches, 2);
+  assert.deepEqual(seen, ["pending", "stale", "fresh"]);
+  const settled = r.peek();
+  assert.equal(settled.status, "fresh");
+  assert.equal(settled.data, "landed");
 });
 
 test("resource: initialData seeds the entry as fresh", async () => {

@@ -150,6 +150,59 @@ test("waitFor resolves when an async resource lands (injectable deferred fetcher
   assert.equal(container.querySelector("p")?.textContent, "hello from the server");
 });
 
+test("waitFor sees a resource that expires during its own settle commit (regression: stuck-stale swr read)", async () => {
+  setupDom();
+  let resolveFetch!: (value: string) => void;
+  const gate = new Promise<string>((resolve) => {
+    resolveFetch = resolve;
+  });
+  let fetches = 0;
+  // Clock that advances 1ms per call while the settle commit is observed —
+  // the commit stamps updatedAt from one call, and the tracked read it wakes
+  // sees the data one call (1ms) older than the swr=0 window allows. After
+  // that the clock freezes, so exactly one revalidation round is needed.
+  let ticks = 0;
+  const now = (): number => {
+    ticks += 1;
+    return ticks <= 3 ? 1000 + ticks : 9000;
+  };
+  resourceCounter += 1;
+  const greeting = resource(
+    async () => {
+      fetches += 1;
+      return gate;
+    },
+    { key: `testing-waitfor-stuck-${String(resourceCounter)}`, swr: 0, now },
+  );
+
+  const { container } = render(() => {
+    const label = computed(() => {
+      const state = greeting();
+      return state.status === "fresh" ? (state.data ?? "") : "loading";
+    });
+    return html`<p>${label}</p>`;
+  });
+
+  await settle();
+  assert.equal(container.querySelector("p")?.textContent, "loading");
+  assert.equal(fetches, 1);
+
+  resolveFetch("landed");
+  await waitFor(
+    () => container.querySelector("p")?.textContent === "landed",
+    { timeout: 2000 },
+  );
+
+  // The read the commit woke marked the entry stale (clock advanced past the
+  // swr=0 window) and revalidated it in the background — before the fix that
+  // revalidation was skipped (the settled fetch still counted as inflight)
+  // and the DOM stuck on "loading" forever, which is exactly the flake this
+  // test replaces with a deterministic failure mode.
+  assert.equal(fetches, 2);
+  assert.equal(greeting.peek().status, "fresh");
+  assert.equal(container.querySelector("p")?.textContent, "landed");
+});
+
 test("waitFor times out with a wall-clock watchdog, not a hang", async () => {
   setupDom();
   await assert.rejects(
