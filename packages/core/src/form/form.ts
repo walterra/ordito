@@ -89,7 +89,14 @@ export interface ObjectItemApi<T> {
 export type ArrayItemApi<I> =
   I extends object ? ObjectItemApi<I> : ScalarItemApi<Exclude<I, undefined>>;
 
-/** The observable surface of an array-valued field (`tags: array(string())`). */
+/**
+ * The observable surface of an array-valued field (`tags: array(string())`,
+ * also `array(string()).optional()`).
+ *
+ * An empty array field collects as `[]` — never as a missing key — so an
+ * empty REQUIRED array validates as an empty array, and an empty optional
+ * array collects as `[]` (its schema accepts it).
+ */
 export interface ArrayFieldApi<I> {
   /** The item handles, in order; recomputes on `addItem`/`removeAt`. */
   readonly items: Computed<readonly ArrayItemApi<I>[]>;
@@ -567,10 +574,15 @@ class ArrayNode implements FormNode {
     this.snapshot.set(this.container.version);
   }
 
+  /**
+   * Always an array — `[]` when the field has no items (issue #73). An
+   * empty array must survive `collect()` as `[]`, not vanish: an empty
+   * REQUIRED array then validates as an empty array instead of failing
+   * with "Expected an array", and an empty optional array collects as
+   * `[]` (which its schema accepts).
+   */
   readValue(): unknown {
-    const items = this.items();
-    if (items.length === 0) return undefined;
-    return items.map((item) => item.readValue());
+    return this.items().map((item) => item.readValue());
   }
 
   setError(kind: ChannelKind, message: string | undefined): void {

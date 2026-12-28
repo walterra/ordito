@@ -1,0 +1,5 @@
+---
+"@orditojs/core": patch
+---
+
+fix(core): `createForm` array fields now work when declared with `.optional()`, and empty arrays validate (#73). `array(item).optional()` keeps the internal array brand and item schema on its `undefined`-tolerating wrapper, so `buildNode` builds a real `ArrayNode` — the field handle carries `addItem`/`removeAt`/`items` as its `ArrayFieldApi` type always claimed (it used to silently become a scalar field with none of them). Separately, an array field's `readValue()` now always yields an array instead of vanishing when empty: `collect()` reports an empty array field as `[]`, so an empty REQUIRED array validates as an empty array (previously the key disappeared and `validateAll()` failed with "Expected an array" forever), and an empty optional array collects as `[]`, which its schema accepts. Scalar fields keep their omit-when-undefined behavior. Closes #73.
