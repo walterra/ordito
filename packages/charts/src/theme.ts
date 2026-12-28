@@ -46,6 +46,9 @@ export interface ChartTheme {
 	delta(kind: "up" | "down"): string;
 	/** Delta chip background for a positive / negative change. */
 	deltaTrack(kind: "up" | "down"): string;
+	/** Sequential color for a normalized value t in [0,1] (heatmaps): faint at
+	 *  0, full at 1. Stays inside the theme's color families — never a new hue. */
+	ramp(t: number): string;
 	/** CSS custom properties to apply to the chart's host element (layer 2); empty for layer 1. */
 	vars(): Readonly<Record<string, string>>;
 }
@@ -68,6 +71,9 @@ export function autoTheme(): ChartTheme {
 		border: () => "rgba(127,127,127,0.22)",
 		delta: (kind) => (kind === "up" ? "#B47F1E" : "#2E8F7A"),
 		deltaTrack: (kind) => (kind === "up" ? "rgba(231,182,76,0.18)" : "rgba(84,179,153,0.16)"),
+		// The ramp is the ink family's opacity ramp: faint currentColor at low
+		// values, full ink at the max. Reads on any host theme.
+		ramp: (t) => mixInk(0.12 + 0.78 * Math.min(1, Math.max(0, t))),
 		vars: () => ({}),
 	};
 }
@@ -89,6 +95,8 @@ export interface TokenPalette {
 	/** Delta chip inks. */
 	deltaUp?: string;
 	deltaDown?: string;
+	/** Sequential ramp for heatmaps; defaults to an opacity ramp of the ink. */
+	ramp?: (t: number) => string;
 	/** Font family for text. */
 	font?: string;
 }
@@ -125,6 +133,12 @@ export function tokenTheme(palette: TokenPalette = {}): ChartTheme {
 			// The chip backgrounds are translucent tints of the chip inks; a token
 			// theme overrides the ink only and keeps the neutral tint families.
 			return kind === "up" ? "rgba(231,182,76,0.18)" : "rgba(84,179,153,0.16)";
+		},
+		ramp: (t) => {
+			const clamp = Math.min(1, Math.max(0, t));
+			if (palette.ramp !== undefined) return palette.ramp(clamp);
+			const base = "var(--ordito-chart-ink, currentColor)";
+			return `color-mix(in srgb, ${base} ${Math.round((0.12 + 0.78 * clamp) * 100)}%, transparent)`;
 		},
 		vars: () => {
 			const out: Record<string, string> = {};

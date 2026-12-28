@@ -78,6 +78,20 @@ export {
 	type ChartPanel,
 	type PanelKind,
 } from "./composition.ts";
+export {
+	histogramChart,
+	histogramModel,
+	type HistogramChartOptions,
+	type HistogramModelOptions,
+	type HistogramBin,
+} from "./histogram.ts";
+export {
+	heatmapChart,
+	heatmapModel,
+	type HeatmapChartOptions,
+	type HeatmapModelOptions,
+	type HeatmapCell,
+} from "./heatmap.ts";
 
 // Data model
 export type { Cell, ChartData, Column, LooseFormat } from "./types.ts";
