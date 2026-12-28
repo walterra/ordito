@@ -77,8 +77,5 @@ The full CI gate (`.github/workflows/ci.yml`) is build → typecheck → test.
 ## Related docs
 
 - `README.md` — consumer-facing landing page (keep it that way).
-- `docs/agent-seo.md` — agent-discoverability / AEO strategy for the repo as a
-  *published library* (that doc is about agents *evaluating* ordito; this file
-  is about agents *editing* it).
 - `packages/core/test/peer-range-guard.test.ts` — the normative comment on
   re-pin discipline.
