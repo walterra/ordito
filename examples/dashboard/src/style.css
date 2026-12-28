@@ -303,7 +303,7 @@ code {
   align-items: center;
   justify-content: center;
 }
-.chart-map .map-svg { width: auto; height: 158px; }
+.chart-map .map-svg { width: auto; height: 270px; }
 
 .map-borough {
   fill: #131a28;
@@ -330,7 +330,7 @@ code {
 }
 @media (max-width: 900px) {
   .charts .chart-map { grid-column: auto; }
-  .chart-map .map-svg { height: 300px; }
+  .chart-map .map-svg { height: 320px; }
 }
 
 .chart-readout {

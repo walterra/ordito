@@ -366,11 +366,13 @@ export function createGeoMap(opts) {
     role: "img",
     "aria-label": title,
   });
-  // Desktop rows are ~190px of svg (keeps the map row in line with the
-  // heatmap column); stacked mobile cards get a taller map.
+  // Desktop: a taller strip (~270px of svg) so the base layer carries the
+  // geography — the table row below is the grid's only flexible row, so the
+  // extra height comes out of the table, keeping the layout one-viewport.
+  // Stacked mobile cards get an even taller map.
   const mobileQ = window.matchMedia("(max-width: 900px)");
   const fitSvg = () => {
-    svg.setAttribute("style", `display:block;margin-inline:auto;width:auto;height:${mobileQ.matches ? 300 : 190}px`);
+    svg.setAttribute("style", `display:block;margin-inline:auto;width:auto;height:${mobileQ.matches ? 320 : 270}px`);
   };
   fitSvg();
   mobileQ.addEventListener("change", fitSvg);
