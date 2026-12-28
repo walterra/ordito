@@ -70,6 +70,74 @@ test("islands: discovers a marker and mounts the island once", () => {
   assert.ok(isIslandMounted(marker));
 });
 
+test("islands: a marker on the scan root itself is mounted (#135)", () => {
+  const env = setup();
+  const el = env.document.createElement("div");
+  el.setAttribute(ISLAND_ATTR, "counter");
+  env.document.body.appendChild(el);
+  let mounts = 0;
+  const island = defineIsland(
+    (target) => {
+      mounts += 1;
+      target.textContent = "mounted";
+      return () => {};
+    },
+    "counter",
+  );
+  // Scoping the scan to the element that carries the marker must still mount
+  // it: querySelectorAll never includes the element it is called on, so the
+  // root has to be matched explicitly.
+  const result = mountIslands(el, { islands: [island] });
+  assert.equal(mounts, 1);
+  assert.equal(el.textContent, "mounted");
+  assert.deepEqual([...result.mounted], [el]);
+  assert.ok(isIslandMounted(el));
+  // Re-scanning the root does not double-mount it.
+  mountIslands(el, { islands: [island] });
+  assert.equal(mounts, 1);
+  result.dispose();
+  assert.ok(!isIslandMounted(el));
+});
+
+test("islands: mounting a root marker matches a whole-document scan (#135)", () => {
+  const env = setup();
+  const el = env.document.createElement("div");
+  el.setAttribute(ISLAND_ATTR, "parity");
+  const child = env.document.createElement("span");
+  child.setAttribute(ISLAND_ATTR, "parity-child");
+  el.appendChild(child);
+  env.document.body.appendChild(el);
+  const outer = defineIsland(
+    (target) => {
+      // Record on the element without replacing children, so the nested
+      // marker survives its parent's mount.
+      target.setAttribute("data-mounted", "outer");
+      return () => {};
+    },
+    "parity",
+  );
+  const inner = defineIsland(
+    (target) => {
+      target.textContent = "inner-mounted";
+      return () => {};
+    },
+    "parity-child",
+  );
+  // mountIslands(el) must behave exactly like mountIslands() when el is a
+  // marker: same elements, same document order. Islands are tracked
+  // globally, so dispose between the two scans to compare what each mounts.
+  const whole = mountIslands(env.document, { islands: [outer, inner] });
+  const wholeMounted = [...whole.mounted];
+  assert.deepEqual(wholeMounted, [el, child]);
+  whole.dispose();
+  const scoped = mountIslands(el, { islands: [outer, inner] });
+  assert.deepEqual([...scoped.mounted], wholeMounted);
+  assert.deepEqual([...scoped.mounted], [el, child]);
+  assert.equal(el.getAttribute("data-mounted"), "outer");
+  assert.equal(child.textContent, "inner-mounted");
+  scoped.dispose();
+});
+
 test("islands: re-scan is idempotent — no double-mount", () => {
   const env = setup();
   const marker = env.document.createElement("div");
