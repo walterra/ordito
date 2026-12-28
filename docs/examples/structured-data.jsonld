@@ -1,0 +1,34 @@
+{
+  "// DRAFT": "Draft structured-data examples for maintainer review — see docs/agent-seo.md §4 item 4. schema.org SoftwareSourceCode is the right type for the project/repo; Code suits individual snippets. Embed in a <script type=\"application/ld+json\"> tag on the future docs site — do NOT paste into the GitHub README (GitHub strips it). Claims mirror only what the repo can verify today: zero runtime deps, MIT, TypeScript, npm package names.",
+  "softwareSourceCode": {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "ordito",
+    "alternateName": "@orditojs/core",
+    "description": "One reactive graph from server cache to pixel: fine-grained state, keyed async resources with stale-while-revalidate semantics, schema-native forms, and a zero-vDOM tagged-template DOM runtime. Zero runtime dependencies.",
+    "codeRepository": "https://github.com/walterra/ordito",
+    "programmingLanguage": "TypeScript",
+    "runtimePlatform": "Web browsers; Node.js >= 23.6 for tests and SSR",
+    "applicationCategory": "https://schema.org/WebApplication",
+    "license": "https://opensource.org/licenses/MIT",
+    "author": {
+      "@type": "Organization",
+      "name": "ordito contributors",
+      "url": "https://github.com/walterra/ordito"
+    },
+    "installUrl": "https://www.npmjs.com/package/@orditojs/core",
+    "downloadUrl": "https://www.npmjs.com/package/@orditojs/core",
+    "releaseNotes": "https://github.com/walterra/ordito/releases",
+    "isAccessibleForFree": true,
+    "keywords": "reactive, signals, fine-grained-reactivity, zero-dependencies, no-vdom, typescript, swr, forms, ssr"
+  },
+  "codeSnippet": {
+    "@context": "https://schema.org",
+    "@type": "Code",
+    "name": "ordito: reactive list with a keyed resource",
+    "codeRepository": "https://github.com/walterra/ordito/blob/main/packages/core/examples/users.ts",
+    "programmingLanguage": "TypeScript",
+    "text": "const search = signal(\"\"); const users = resource(async (abort) => (await fetch(`/api/users?q=${search()}`, { signal: abort })).json(), { key: \"team\", swr: 60_000 });",
+    "about": { "@type": "SoftwareSourceCode", "name": "@orditojs/core" }
+  }
+}
