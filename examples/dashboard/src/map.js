@@ -1,15 +1,25 @@
 /**
  * ordito dashboard — the crossfiltering pickup map. Hand-rolled SVG, zero
- * deps: stylized borough outlines (small embedded coordinate tables, ~12–22
- * hand-simplified points each — stylized, not survey-grade) plus pickup
- * density binned on a 40×40 lon/lat grid (GEO_GRID in filters.js).
+ * deps: a stylized-but-structurally-true NYC base layer (hand-embedded
+ * coastline tables, no runtime fetch) plus pickup density binned on a 40×40
+ * lon/lat grid (GEO_GRID in filters.js).
  *
- * Presentation follows the charts' muted-vs-accent discipline: every grid
- * cell is an accent circle whose opacity scales with sqrt(filtered count /
- * full count) for that cell, so brushing the box visibly drains the cells
- * inside it while everything outside stays lit. The map draws its own
- * dimension unfiltered-by-itself (the app feeds it `exclude: "geo"` counts),
- * and every OTHER dimension's filter reshapes the density live.
+ * The base layer draws the five borough masses so the silhouette reads as
+ * NYC at a glance: Manhattan is a long thin NW–SE island (Hudson on its
+ * west, East River + Upper New York Bay on its east/south); the Bronx hugs
+ * the north bank of the Harlem River gap; Brooklyn is the wide flat-bottom
+ * mass across from the Lower East Side; Queens is the big eastern landfall
+ * with Jamaica Bay notched into its south shore and the Rockaways as a
+ * thin peninsula jutting along it. All water between the masses is real
+ * water — the polygons are disjoint and every channel/bay gap is wide
+ * enough to read at this scale.
+ *
+ * Presentation: land is near-black with a hairline lighter stroke; water is
+ * the slightly bluer backdrop behind it (a full-viewBox rect), so the
+ * rivers and bays READ as water. All base-layer styling is inline/attribute
+ * based from this file (no external CSS dependence). Density cells stay
+ * accent circles whose opacity scales with sqrt(filtered count / full count),
+ * airport markers keep their warm accent.
  *
  * Interactions (pointer events, same gesture discipline as charts.js):
  * - press-drag a rectangle → lon/lat bounding-box filter, committed live at
@@ -65,95 +75,121 @@ function pointsD(points) {
     .join("") + "Z";
 }
 
-/**
- * Hand-simplified borough outlines (degrees, WGS84), stylized at ~1–2km
- * granularity — not survey-grade, but the coastline RELATIONSHIPS are the
- * real ones: Manhattan is a long thin NW–SE island up the middle (Hudson
- * west, East River east), Brooklyn sits SE across the East River, Queens
- * fills the east with Jamaica Bay notched into its south shore and the
- * Rockaway peninsula jutting WSW, and the Bronx wraps the north around the
- * Harlem River. Upper New York Bay opens south of Manhattan between the
- * two banks.
- */
+// ---------------------------------------------------------------------------
+// Borough outlines (degrees, WGS84). Stylized at ~1–2km granularity — not
+// survey-grade — but every structural feature is real and disjoint, so the
+// silhouette reads as NYC:
+//
+//   Manhattan: the thin island, Battery (40.70,-74.01) to the Inwood tip
+//   (40.884,-73.914), ~21km long, tapering 0.8km → 2.5km wide.
+//   Bronx: mainland north of the East River; its SW bank runs parallel to
+//   Manhattan's NE bank across a ~600m Harlem River gap that stays visible
+//   all the way up to the tip.
+//   Brooklyn: wide mass SW of the East River with the flat south shore
+//   (Brighton → Coney Island) and the Hudson/Upper Bay on its west.
+//   Queens: the big eastern landfall; Astoria faces the Upper East Side
+//   across the widening East River, its south shore carries Jamaica Bay
+//   (narrowing toward its inlet at the SE), and the Rockaways are a thin
+//   ~1km peninsula south of the bay.
+//   Water gaps are ≥ ~5 viewBox px everywhere land approaches land, so the
+//   rivers and bays always render as water, never as merged blobs.
+// ---------------------------------------------------------------------------
+
 const BOROUGH_SHAPES = [
   {
     id: 0,
     name: "Manhattan",
-    // Battery → Inwood: west bank up the Hudson, tip, east bank (Harlem
-    // River + East River) back down. ~2–3km wide along its spine.
+    // Battery → Inwood tip → back down the east bank. West bank up the
+    // Hudson, thin rounded tip, east bank (Harlem River + East River) south.
     points: [
-      [-74.016, 40.702], [-74.018, 40.714], [-74.013, 40.727], [-74.01, 40.741],
-      [-73.999, 40.753], [-73.99, 40.764], [-73.98, 40.776], [-73.972, 40.787],
-      [-73.967, 40.799], [-73.96, 40.811], [-73.951, 40.824], [-73.944, 40.837],
-      [-73.939, 40.85], [-73.935, 40.862], [-73.931, 40.873], [-73.92, 40.87],
-      [-73.924, 40.857], [-73.928, 40.844], [-73.934, 40.83], [-73.937, 40.816],
-      [-73.939, 40.802], [-73.945, 40.789], [-73.95, 40.777], [-73.956, 40.765],
-      [-73.964, 40.751], [-73.973, 40.737], [-73.983, 40.723], [-73.994, 40.71],
-      [-74.006, 40.703],
+      [-74.016, 40.701], [-74.011, 40.713], [-74.009, 40.727], [-74.008, 40.742],
+      [-74.004, 40.755], [-73.995, 40.766], [-73.986, 40.778], [-73.976, 40.789],
+      [-73.968, 40.800], [-73.959, 40.812], [-73.952, 40.824], [-73.945, 40.836],
+      [-73.939, 40.848], [-73.934, 40.859], [-73.928, 40.870], [-73.921, 40.880],
+      [-73.914, 40.884], // the Inwood tip
+      [-73.918, 40.874], [-73.924, 40.862], [-73.929, 40.850], [-73.934, 40.838],
+      [-73.938, 40.826], [-73.941, 40.814], [-73.943, 40.802], [-73.948, 40.790],
+      [-73.953, 40.778], [-73.958, 40.766], [-73.963, 40.754], [-73.969, 40.742],
+      [-73.976, 40.730], [-73.982, 40.719], [-73.990, 40.711], [-73.998, 40.705],
+      [-74.005, 40.699], [-74.010, 40.698],
     ],
   },
   {
     id: 3,
     name: "Bronx",
-    // South shore on the East River, Bronx River border with Queens to the
-    // east, Westchester line north, and the Harlem River cutting SE down its
-    // west bank (hugging Manhattan's east bank with the river between).
+    // SW tip at the East River head of the Harlem gap, then up the west
+    // bank parallel to Manhattan's east bank (the ~600m gap between them is
+    // the Harlem River), along the top of the box (Westchester beyond),
+    // down the Bronx River border with Queens, and west along the South
+    // Bronx waterfront.
     points: [
-      [-73.93, 40.806], [-73.918, 40.8], [-73.905, 40.798], [-73.892, 40.794],
-      [-73.882, 40.792], [-73.872, 40.79], [-73.862, 40.792], [-73.855, 40.8],
-      [-73.852, 40.808], [-73.849, 40.818], [-73.848, 40.828], [-73.85, 40.838],
-      [-73.852, 40.846], [-73.858, 40.854], [-73.868, 40.862], [-73.876, 40.868],
-      [-73.885, 40.872], [-73.895, 40.878], [-73.906, 40.884], [-73.916, 40.884],
-      [-73.926, 40.882], [-73.921, 40.874], [-73.918, 40.866], [-73.915, 40.858],
-      [-73.914, 40.85], [-73.915, 40.842], [-73.916, 40.834], [-73.919, 40.827],
-      [-73.924, 40.82], [-73.928, 40.813],
+      [-73.935, 40.800], [-73.933, 40.813], [-73.929, 40.826], [-73.925, 40.838],
+      [-73.920, 40.850], [-73.915, 40.862], [-73.910, 40.874], [-73.907, 40.885],
+      [-73.906, 40.890], [-73.880, 40.890], [-73.872, 40.890],
+      [-73.867, 40.872], [-73.863, 40.858], [-73.860, 40.844], [-73.859, 40.830],
+      [-73.861, 40.816], [-73.865, 40.804],
+      [-73.868, 40.798], [-73.878, 40.793], [-73.890, 40.790], [-73.902, 40.789],
+      [-73.914, 40.792], [-73.926, 40.796],
     ],
   },
   {
     id: 1,
     name: "Brooklyn",
-    // Greenpoint across from Manhattan's spine, north shore down the East
-    // River, Upper New York Bay + Hudson on the west, Coney → Sheepshead →
-    // Breezy-style south shore, Queens border up the east side.
+    // Greenpoint tip at the top, east border down (a broad creek/channel
+    // gap keeps it visually separate from Queens), the flat south shore
+    // westward past Brighton to Coney Island, then the Hudson/Upper Bay
+    // bank north back to the Brooklyn Bridge shoreline and Greenpoint.
     points: [
-      [-73.955, 40.74], [-73.966, 40.734], [-73.978, 40.724], [-73.986, 40.713],
-      [-73.992, 40.702], [-74.0, 40.695], [-74.008, 40.686], [-74.015, 40.677],
-      [-74.023, 40.667], [-74.032, 40.658], [-74.04, 40.648], [-74.045, 40.638],
-      [-74.044, 40.626], [-74.04, 40.615], [-74.035, 40.605], [-74.028, 40.595],
-      [-74.017, 40.585], [-74.005, 40.578], [-73.993, 40.573], [-73.982, 40.57],
-      [-73.968, 40.571], [-73.955, 40.573], [-73.942, 40.575], [-73.93, 40.578],
-      [-73.92, 40.585], [-73.912, 40.592], [-73.903, 40.597], [-73.895, 40.602],
-      [-73.892, 40.609], [-73.889, 40.615], [-73.878, 40.627], [-73.869, 40.638],
-      [-73.866, 40.65], [-73.864, 40.662], [-73.869, 40.675], [-73.876, 40.687],
-      [-73.886, 40.696], [-73.897, 40.703], [-73.907, 40.712], [-73.917, 40.722],
-      [-73.925, 40.733], [-73.932, 40.745],
+      [-73.963, 40.737], // Greenpoint tip
+      [-73.955, 40.724], [-73.945, 40.708], [-73.934, 40.692], [-73.924, 40.676],
+      [-73.913, 40.660], [-73.901, 40.644], [-73.889, 40.628], [-73.879, 40.612],
+      [-73.873, 40.598], [-73.880, 40.590], [-73.892, 40.586],
+      // south shore, westward:
+      [-73.910, 40.582], [-73.930, 40.578], [-73.950, 40.576], [-73.970, 40.574],
+      [-73.990, 40.574], [-74.008, 40.573], // Coney Island
+      // west bank northward (Lower / Upper New York Bay):
+      [-74.016, 40.577], [-74.028, 40.592], [-74.036, 40.608], [-74.043, 40.626],
+      [-74.045, 40.642], [-74.042, 40.656], [-74.036, 40.666], [-74.026, 40.673],
+      [-74.018, 40.679], // Red Hook
+      [-74.012, 40.688], [-74.005, 40.695], [-73.997, 40.701], [-73.986, 40.709],
+      [-73.978, 40.717], [-73.970, 40.726], [-73.964, 40.733],
     ],
   },
   {
     id: 2,
     name: "Queens",
-    // Mainland: Astoria/College Point on the East River, Long Island Sound
-    // line north, Nassau border east, then the south shore with Jamaica Bay
-    // notched in (Howard Beach dip) and the Brooklyn border up the west side.
+    // The big eastern mainland: Astoria across from the Upper East Side,
+    // the Long Island Sound coast east (LGA sits just inland), the Nassau
+    // border straight down the right edge, then the Atlantic coast curving
+    // SW into Jamaica Bay — whose shore narrows toward the inlet at the SE —
+    // and the west border back up to Astoria with a visible creek gap from
+    // Brooklyn.
     points: [
-      [-73.936, 40.766], [-73.928, 40.78], [-73.9, 40.788], [-73.86, 40.795],
-      [-73.82, 40.792], [-73.78, 40.788], [-73.75, 40.78], [-73.735, 40.762],
-      [-73.74, 40.73], [-73.742, 40.7], [-73.752, 40.66], [-73.756, 40.625],
-      [-73.755, 40.6], [-73.775, 40.615], [-73.8, 40.622], [-73.825, 40.63],
-      [-73.845, 40.622], [-73.868, 40.616], [-73.881, 40.615], [-73.861, 40.638],
-      [-73.856, 40.662], [-73.868, 40.687], [-73.889, 40.703], [-73.909, 40.722],
-      [-73.924, 40.745],
+      [-73.925, 40.766], // Astoria
+      [-73.905, 40.775], [-73.885, 40.780], [-73.865, 40.783], [-73.845, 40.788],
+      [-73.825, 40.782], [-73.805, 40.786], [-73.790, 40.780], [-73.772, 40.775],
+      [-73.758, 40.768], // Little Neck
+      [-73.742, 40.750], [-73.744, 40.710], [-73.748, 40.670], [-73.750, 40.645],
+      [-73.756, 40.628], [-73.762, 40.612], [-73.768, 40.600], // Atlantic coast
+      [-73.778, 40.592], // inlet corner of Jamaica Bay
+      [-73.792, 40.596], [-73.815, 40.603], [-73.832, 40.608], [-73.848, 40.613],
+      [-73.860, 40.618], [-73.872, 40.632], [-73.878, 40.648], // Howard Beach
+      [-73.886, 40.664], [-73.893, 40.680], [-73.899, 40.698], [-73.907, 40.714],
+      [-73.913, 40.730], [-73.919, 40.746],
     ],
   },
   {
     id: 2,
     name: "Rockaways",
-    // The Rockaway peninsula: a thin Atlantic sandbar WSW of the inlet,
-    // separated from the Queens mainland by Jamaica Bay water.
+    // The Rockaway peninsula: a thin ~1km sandbar along the south shore,
+    // south of Jamaica Bay, tip curving SE at the inlet. Same borough id —
+    // clicking it filters Queens.
     points: [
-      [-73.762, 40.585], [-73.79, 40.578], [-73.84, 40.577], [-73.88, 40.583],
-      [-73.915, 40.594], [-73.925, 40.6], [-73.905, 40.601], [-73.87, 40.594],
-      [-73.83, 40.588], [-73.79, 40.588],
+      [-73.888, 40.579],
+      [-73.862, 40.573], [-73.836, 40.571], [-73.812, 40.572], [-73.792, 40.575],
+      [-73.777, 40.579], // the tip
+      [-73.784, 40.583], [-73.800, 40.586], [-73.820, 40.587], [-73.842, 40.586],
+      [-73.862, 40.584], [-73.878, 40.581],
     ],
   },
 ];
@@ -163,6 +199,21 @@ const AIRPORT_MARKERS = [
   { id: 4, name: "JFK", lat: 40.644, lon: -73.782 },
   { id: 5, name: "LGA", lat: 40.775, lon: -73.872 },
 ];
+
+// Base-layer palette (inline-styled from here, never from external CSS):
+// near-black land on a clearly bluer water backdrop, hairline lighter
+// strokes so every shoreline reads — tuned so the silhouettes survive even
+// when the panel shrinks the map to thumbnail size; warm accent survives on
+// the markers.
+const LAND_FILL = "#05070d";
+const LAND_HOVER_FILL = "#12192a";
+const LAND_STROKE = "#5a6f96";
+const LAND_STROKE_W = 1;
+const LAND_ON_FILL = "#24344f";
+const WATER_FILL = "#182440";
+const ACCENT_CELL = "#7fb2d9";
+const MUTED_CELL = "#3c4c66";
+const WARM_MARKER = "#e8a04c";
 
 /** Ray-casting point-in-polygon test on [lon, lat] pairs. */
 function pointInPolygon(x, y, points) {
@@ -301,20 +352,57 @@ export function createGeoMap(opts) {
   const cellMax = Math.max(1, ...full);
 
   // ----- build the static svg skeleton --------------------------------------
+  // Sizing is inline from here (never external CSS): the svg is given an
+  // explicit rendered height that keeps it within the dashboard's compact
+  // chart rows (it must not inflate the grid), width follows the aspect, and
+  // it centers in whatever slot it's mounted in — so the element box IS the
+  // viewBox box (pointer coordinates map linearly from the element rect).
   const svg = svgEl("svg", {
     viewBox: `0 0 ${W} ${H}`,
+    width: W,
+    height: H,
+    preserveAspectRatio: "xMidYMid meet",
     class: "chart-svg map-svg",
     role: "img",
     "aria-label": title,
   });
+  // Desktop rows are ~190px of svg (keeps the map row in line with the
+  // heatmap column); stacked mobile cards get a taller map.
+  const mobileQ = window.matchMedia("(max-width: 900px)");
+  const fitSvg = () => {
+    svg.setAttribute("style", `display:block;margin-inline:auto;width:auto;height:${mobileQ.matches ? 300 : 190}px`);
+  };
+  fitSvg();
+  mobileQ.addEventListener("change", fitSvg);
 
-  // Water backdrop + borough outlines (subtle fill, click to toggle).
+  // Water: a full-viewBox backdrop rect so every gap between the land
+  // masses reads as water (Hudson, East River, Upper Bay, Jamaica Bay).
+  svg.appendChild(svgEl("rect", {
+    x: 0, y: 0, width: W, height: H,
+    fill: WATER_FILL, stroke: "none",
+  }));
+
+  // Borough outlines (near-black land, hairline stroke, click to toggle).
   const gShapes = svgEl("g");
   svg.appendChild(gShapes);
   const boroughPaths = [];
   for (const shape of BOROUGH_SHAPES) {
-    const path = svgEl("path", { d: pointsD(shape.points), class: "map-borough" });
+    const path = svgEl("path", {
+      d: pointsD(shape.points),
+      class: "map-borough",
+      fill: LAND_FILL,
+      stroke: LAND_STROKE,
+      "stroke-width": LAND_STROKE_W,
+      "stroke-linejoin": "round",
+      style: `cursor:pointer;fill:${LAND_FILL};stroke:${LAND_STROKE};stroke-width:${LAND_STROKE_W}`,
+    });
     path.dataset.borough = String(shape.id);
+    path.addEventListener("pointerenter", () => {
+      if (path.dataset.on !== "1") path.style.fill = LAND_HOVER_FILL;
+    });
+    path.addEventListener("pointerleave", () => {
+      if (path.dataset.on !== "1") path.style.fill = LAND_FILL;
+    });
     gShapes.appendChild(path);
     boroughPaths.push(path);
   }
@@ -328,7 +416,8 @@ export function createGeoMap(opts) {
   const gCells = svgEl("g");
   svg.appendChild(gCells);
   const cells = []; // { el, idx (density-array index), full }
-  const r = 0.34 * Math.min(cellW, cellH);
+  // Dots stay small enough that the base-layer silhouette leads the read.
+  const r = 0.3 * Math.min(cellW, cellH);
   for (let row = 0; row < GEO_GRID.ny; row++) {
     for (let col = 0; col < GEO_GRID.nx; col++) {
       const c = row * GEO_GRID.nx + col;
@@ -339,6 +428,7 @@ export function createGeoMap(opts) {
       const cy = pyOf(lat).toFixed(1);
       const under = svgEl("circle", {
         cx, cy, r: r.toFixed(2), class: "map-cell-full",
+        fill: MUTED_CELL,
         "fill-opacity": (0.12 + 0.5 * Math.sqrt(full[c] / cellMax)).toFixed(3),
       });
       gFullCells.appendChild(under);
@@ -347,6 +437,7 @@ export function createGeoMap(opts) {
         cy,
         r: r.toFixed(2),
         class: "map-cell",
+        fill: ACCENT_CELL,
         "fill-opacity": "0",
       });
       gCells.appendChild(circle);
@@ -354,7 +445,7 @@ export function createGeoMap(opts) {
     }
   }
 
-  // Airport markers (point boroughs) on top of the density.
+  // Airport markers (point boroughs) on top of the density, warm accent.
   const gMarkers = svgEl("g");
   svg.appendChild(gMarkers);
   const markerDots = [];
@@ -364,12 +455,15 @@ export function createGeoMap(opts) {
       cy: pyOf(m.lat).toFixed(1),
       r: 3.4,
       class: "map-marker",
+      fill: WARM_MARKER,
+      style: `cursor:pointer;fill:${WARM_MARKER};stroke:#0b0e14;stroke-width:1`,
     });
     dot.dataset.borough = String(m.id);
     const label = svgEl("text", {
       x: (pxOf(m.lon) + 5).toFixed(1),
       y: (pyOf(m.lat) + 3).toFixed(1),
       class: "map-marker-label",
+      style: "fill:#8b94a7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px",
     });
     label.textContent = m.name;
     gMarkers.appendChild(dot);
@@ -380,6 +474,7 @@ export function createGeoMap(opts) {
   // Translucent brush band over the active geo box.
   const band = svgEl("rect", {
     class: "brush-band", x: 0, y: 0, width: 0, height: 0, visibility: "hidden",
+    fill: "rgba(127,178,217,0.12)", stroke: "rgba(160,200,255,0.55)", "stroke-width": 1,
   });
   svg.appendChild(band);
   const renderBand = (sel) => {
@@ -407,7 +502,7 @@ export function createGeoMap(opts) {
           <span class="chart-total" data-total></span>
         </span>
       </figcaption>
-      <div class="chart-svg-slot"></div>
+      <div class="chart-svg-slot" style="position:relative;flex:1 1 auto;min-height:120px;min-width:0;display:flex;align-items:center;justify-content:center"></div>
       <p class="chart-readout" data-readout></p>
     </figure>
   `;
@@ -439,11 +534,18 @@ export function createGeoMap(opts) {
       renderBand(sel);
       rangeEl.textContent = sel === null ? "" : describeFilter("geo", sel, null);
       const bor = boroughSelected();
+      const apply = (el, on) => {
+        el.dataset.on = on ? "1" : "0";
+        el.style.fill = on ? LAND_ON_FILL : (el.classList.contains("map-borough") ? LAND_FILL : WARM_MARKER);
+        el.style.stroke = on ? "#ffffffcc" : (el.classList.contains("map-marker") ? "#0b0e14" : LAND_STROKE);
+      };
       for (const path of boroughPaths) {
-        path.classList.toggle("map-borough-on", bor !== null && bor.includes(Number(path.dataset.borough)));
+        const on = bor !== null && bor.includes(Number(path.dataset.borough));
+        apply(path, on);
       }
       for (const dot of markerDots) {
-        dot.classList.toggle("map-borough-on", bor !== null && bor.includes(Number(dot.dataset.borough)));
+        const on = bor !== null && bor.includes(Number(dot.dataset.borough));
+        apply(dot, on);
       }
     });
     // Hover readout: coordinates under the pointer + that cell's counts.
@@ -461,14 +563,22 @@ export function createGeoMap(opts) {
   };
 
   // ----- pointer interaction --------------------------------------------------
+  // The svg fills its slot but the viewBox letterboxes inside it (meet).
+  // Client → viewBox conversion therefore has to subtract the letterbox
+  // offset and divide by the uniform content scale, not the element size.
+  const viewMetrics = () => {
+    const rect = svg.getBoundingClientRect();
+    const s = Math.min(rect.width / W, rect.height / H);
+    return { rect, s, ox: (rect.width - W * s) / 2, oy: (rect.height - H * s) / 2 };
+  };
   // Positions clamp to the map, so a drag that starts or ends outside just
   // pins to the edge, and the captured pointerup finalizes a release outside.
   const posFromEvent = (e) => {
-    const rect = svg.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
+    const { rect, s, ox, oy } = viewMetrics();
+    if (rect.width === 0 || rect.height === 0 || s <= 0) return null;
     return {
-      x: Math.max(0, Math.min(W, ((e.clientX - rect.left) * W) / rect.width)),
-      y: Math.max(0, Math.min(H, ((e.clientY - rect.top) * H) / rect.height)),
+      x: Math.max(0, Math.min(W, (e.clientX - rect.left - ox) / s)),
+      y: Math.max(0, Math.min(H, (e.clientY - rect.top - oy) / s)),
       rect,
     };
   };
@@ -488,14 +598,12 @@ export function createGeoMap(opts) {
   const hitTest = (e) => {
     const sel = selected();
     if (sel === null) return null;
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
+    const { rect, s } = viewMetrics();
+    if (!rect.width || !rect.height || s <= 0) return null;
     const p = posFromEvent(e);
     if (p === null) return null;
-    const kx = W / rect.width;
-    const ky = H / rect.height;
-    const tolX = EDGE_GRAB_PX * kx;
-    const tolY = EDGE_GRAB_PX * ky;
+    const tolX = EDGE_GRAB_PX / s;
+    const tolY = EDGE_GRAB_PX / s;
     const x0 = pxOf(sel[2]);
     const x1 = pxOf(sel[3]);
     const y0 = pyOf(sel[1]); // top = maxLat
