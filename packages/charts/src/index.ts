@@ -23,6 +23,46 @@ export {
 	type TokenPalette,
 } from "./theme.ts";
 
+// Interactive layer
+export {
+	attachBrush,
+	attachHover,
+	createTooltip,
+	placeTooltip,
+	readSelection,
+	clampSpan,
+	selectRange,
+	spanIds,
+	hitBand,
+	dragBand,
+	hitBox,
+	dragBox,
+	boxFromPositions,
+	DRAG_SLOP_PX,
+	EDGE_GRAB_PX,
+	type BrushGestureOptions,
+	type HoverOptions,
+	type Tooltip,
+	type SelectionSource,
+	type BandHit,
+	type BoxHit,
+	type Point2,
+	type PointerLike,
+} from "./interaction.ts";
+
+// Crossfilter
+export {
+	createCrossfilter,
+	describeSelection,
+	rangeFilter,
+	membersFilter,
+	boxFilter,
+	type Crossfilter,
+	type DimensionSpec,
+	type FilterValue,
+	type FilterState,
+} from "./crossfilter.ts";
+
 // Charts
 export { barChart, type BarChartOptions } from "./bar.ts";
 export { metricChart, type MetricChartOptions } from "./metric.ts";

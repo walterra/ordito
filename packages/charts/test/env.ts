@@ -11,6 +11,8 @@ const { JSDOM } = createRequire(import.meta.url)("jsdom") as {
 
 export interface DomEnv {
 	document: Document;
+	/** The jsdom window (event constructors live here). */
+	window: Window & { DOMParser: typeof DOMParser; MouseEvent: typeof MouseEvent };
 	/** A container element to mount into. */
 	host: Element;
 }
@@ -21,5 +23,5 @@ export function setupDom(): DomEnv {
 	globalThis.document = window.document;
 	globalThis.DOMParser = window.DOMParser;
 	const host = window.document.createElement("div");
-	return { document: window.document, host };
+	return { document: window.document, window: window as DomEnv["window"], host };
 }
