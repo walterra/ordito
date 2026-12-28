@@ -50,8 +50,19 @@ An interpolated value in `html` is, by context:
 1. **Signal/Computed** → reactive binding (text: `textContent`; attribute: set/remove; `<input value>`/`<textarea value>`: two-way).
 2. **Plain function** → event listener on `on*` attributes (`onclick` → `click`).
 3. **TemplateResult** → nested insertion.
-4. **Array** → list rendering. For lists that change over time, use `keyed(source, { key }, render)` to reconcile by stable identity — surviving items keep the exact same DOM nodes (moved, never re-created), so focus, input state, and live bindings survive reorder/insert/delete.
+4. **Array** → list rendering. For lists that change over time, use `keyed(source, { key }, render)` to reconcile by stable identity — surviving items keep the exact same DOM nodes (moved, never re-created), so focus, input state, and live bindings survive reorder/insert/delete. **Nested lists:** a reactive source updates its own list only — an unchanged key never re-runs `render`. A nested `keyed()` source must be a `computed` re-derived from the top-level reactive source by key (a plain array off the item is captured once and goes stale), and content that must update for an unchanged key must go through bindings or the key itself. See `packages/core/examples/nested-keyed.ts`.
 5. **Anything else** → `String(value)`.
+
+## Troubleshooting
+
+### “My nested list doesn’t update when the parent changes”
+
+`keyed()` renders an item once per appearance: when a key survives a reconcile the entry is reused and `render(item)` never runs again. A nested `keyed()` built from a plain array captured off the item (e.g. `column.groups`) is therefore frozen at first render — upstream data changing under an unchanged key can’t reach it. Fix, in two parts:
+
+1. Re-derive every nested source from the top-level reactive source by key, so it is a `computed` the inner `keyed()` observes: `computed(() => board().find((c) => c.name === column.name)?.groups ?? [])`. This propagates **structure** — inserts and evictions.
+2. Render mutable **content** through a binding: a `computed` interpolated in the item template, or the mutable field as part of the key (which recreates the item, losing its DOM state). Content under an unchanged key does not update from source changes alone.
+
+The full rule is in `keyed()`’s JSDoc; a working two-level example is in `packages/core/examples/nested-keyed.ts`.
 
 ## Server rendering
 
