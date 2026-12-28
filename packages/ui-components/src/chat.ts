@@ -21,6 +21,7 @@
  */
 import {
   computed,
+  DEFAULT_ITEM_SIZE,
   effect,
   html,
   signal,
@@ -142,6 +143,65 @@ export interface MessageListOptions {
    * render: a custom {@link MessageListOptions.render} bypasses it.
    */
   readonly renderTool?: (part: ChatToolPart, msg: ChatMessage) => TemplateResult | string;
+  /**
+   * Virtualization (#65): opt-in windowed rendering. When present, only
+   * the visible range plus an overscan band of messages is rendered; the
+   * list reconciles by `id` WITHIN the window, measures variable heights
+   * per message, and keeps the streaming tail in-window while pinned.
+   * When omitted, the list renders every message exactly as before —
+   * virtualization changes nothing about the plain path.
+   */
+  readonly virtual?: MessageListVirtualOptions;
+}
+
+/**
+ * The injectable measurement surface of a virtualized {@link messageList}
+ * — the same viewport discipline core's `virtualKeyed()` uses: the scroll
+ * offset and the viewport height are SIGNALS, so scrolling and resizing are
+ * ordinary reactive inputs. Omit {@link MessageListVirtualOptions} `viewport`
+ * in an app and the component wires the signals to its own scroller (`scroll`
+ * events and a `ResizeObserver`); pass one (in tests, or to host the list in
+ * a custom scroll container) and drive them yourself.
+ */
+export interface MessageListViewport {
+  /** The current scroll offset in px (>= 0), as a signal. */
+  readonly scrollTop: Signal<number>;
+  /** The visible viewport height in px (>= 0), as a signal. */
+  readonly height: Signal<number>;
+  /**
+   * Optional measured height in px of the message at a given index
+   * (e.g. reported by a ResizeObserver the app owns). Consulted after the
+   * kit's own measurement cache and before `estimateSize`.
+   */
+  readonly measured?: (index: number) => number | undefined;
+}
+
+/** Options for the virtualized {@link messageList} (issue #65). */
+export interface MessageListVirtualOptions {
+  /**
+   * Estimated height in px of a message, used until (and unless) a fresh
+   * measurement exists for it — the pre-measurement fallback.
+   */
+  readonly estimateSize: (msg: ChatMessage) => number;
+  /**
+   * Messages rendered beyond the visible range on each side. Default 3 —
+   * the same band `virtualKeyed()` uses.
+   */
+  readonly overscan?: number;
+  /** Injectable measurement surface; see {@link MessageListViewport}. */
+  readonly viewport?: MessageListViewport;
+  /**
+   * Per-message height source (px). Consulted — and cached by message id
+   * against the content signature — for every message in the window that
+   * has no fresh measurement yet. Omitted in a real app: the component
+   * then measures the rendered nodes themselves (and re-measures via
+   * `ResizeObserver` when late layout — images, webfonts — corrects a
+   * height). The canonical "measure on stream done" pattern: return
+   * `undefined` while the tail streams and a number once it settles.
+   * Re-measurement of a CHANGED message is throttled (at most every 250
+   * ms per message), so a token-by-token tail never re-measures per chunk.
+   */
+  readonly measure?: (msg: ChatMessage) => number | undefined;
 }
 
 /** One message's rendered entry: its DOM nodes, optional owned template, and the content signature that produced them. */
@@ -149,6 +209,113 @@ interface MessageEntry {
   readonly nodes: readonly Node[];
   readonly owned?: TemplateResult;
   readonly sig: string;
+}
+
+/**
+ * The entry's re-render signature (#115): `content` on the simple path,
+ * the parts array's JSON on the rich path — a growing streaming tail (the
+ * trailing text part) changes the signature, so reconciliation re-renders
+ * exactly the messages that changed. ALSO the virtualized list's
+ * measurement-cache validity key (#65): a cached height is only fresh
+ * while the signature matches.
+ */
+function entrySig(msg: ChatMessage): string {
+  if (msg.parts === undefined) return msg.content;
+  try {
+    return JSON.stringify(msg.parts) ?? msg.content;
+  } catch {
+    // Cyclic (or otherwise unserializable) payloads: fall back to a
+    // shape signature — content plus the part count — so list changes
+    // still reconcile.
+    return `${msg.content}\u0000${String(msg.parts.length)}`;
+  }
+}
+
+/** Render one part for the default parts renderer (#115). */
+function renderPart(
+  part: ChatMessagePart,
+  msg: ChatMessage,
+  renderTool: MessageListOptions["renderTool"],
+): TemplateResult {
+  switch (part.kind) {
+    case "text":
+      return html`<span class="${cls("oc-chat__text")}">${part.text}</span>`;
+    case "thinking":
+      return html`<details
+        class="${cls("oc-chat__thinking")}"
+        open="${part.collapsed === false ? "true" : undefined}"
+      ><summary class="${cls("oc-chat__thinking-label")}">Thinking</summary>${part.text}</details>`;
+    case "image":
+      return html`<img
+        class="${cls("oc-chat__image")}"
+        src="${part.src}"
+        alt="${part.alt}"
+      />`;
+    case "tool": {
+      if (renderTool !== undefined) {
+        const produced = renderTool(part, msg);
+        return typeof produced === "string"
+          ? html`<div class="${cls("oc-chat__tool")}">${produced}</div>`
+          : produced;
+      }
+      // Default fallback: a collapsed card with the JSON payloads —
+      // the kit's toolCard() needs a name/status the kit cannot know.
+      return html`<details class="${cls("oc-chat__tool")}"><summary class="${cls("oc-chat__tool-label")}">Tool</summary><pre class="${cls("oc-chat__tool-payload")}">${jsonText(part.call)}</pre>${
+        part.result !== undefined
+          ? html`<pre class="${cls("oc-chat__tool-payload")}">${jsonText(part.result)}</pre>`
+          : ""
+      }</details>`;
+    }
+  }
+}
+
+/** The default entry for a parts-bearing message (#115). */
+function partsEntry(
+  msg: ChatMessage,
+  renderTool: MessageListOptions["renderTool"],
+): MessageEntry {
+  const parts = msg.parts ?? [];
+  const template = html`<div
+    class="${cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))}"
+    data-message-id="${msg.id}"
+  ><div class="${cls("oc-chat__content")}">${parts.map((part) => renderPart(part, msg, renderTool))}</div></div>`;
+  return { nodes: [...template.fragment.childNodes], owned: template, sig: entrySig(msg) };
+}
+
+function defaultEntry(msg: ChatMessage, renderTool: MessageListOptions["renderTool"]): MessageEntry {
+  if (msg.parts !== undefined) return partsEntry(msg, renderTool);
+  const template = html`<div
+    class="${cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))}"
+    data-message-id="${msg.id}"
+  ><div class="${cls("oc-chat__content")}">${msg.content}</div></div>`;
+  return { nodes: [...template.fragment.childNodes], owned: template, sig: entrySig(msg) };
+}
+
+function stringEntry(msg: ChatMessage, text: string): MessageEntry {
+  const wrapper = document.createElement("div");
+  wrapper.className = cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))!;
+  wrapper.setAttribute("data-message-id", msg.id);
+  const content = document.createElement("div");
+  content.className = "oc-chat__content";
+  content.textContent = text;
+  wrapper.appendChild(content);
+  return { nodes: [wrapper], sig: entrySig(msg) };
+}
+
+function createEntry(
+  msg: ChatMessage,
+  options: Pick<MessageListOptions, "render" | "renderTool">,
+): MessageEntry {
+  if (options.render === undefined) return defaultEntry(msg, options.renderTool);
+  const produced = options.render(msg);
+  return typeof produced === "string"
+    ? stringEntry(msg, produced)
+    : { nodes: [...produced.fragment.childNodes], owned: produced, sig: entrySig(msg) };
+}
+
+function disposeEntry(entry: MessageEntry): void {
+  for (const node of entry.nodes) node.parentNode?.removeChild(node);
+  entry.owned?.dispose();
 }
 
 /**
@@ -162,8 +329,15 @@ interface MessageEntry {
  * (`oc-chat-jump`) appears; clicking it re-pins and scrolls to the
  * bottom. Messages reconcile by `id`: unchanged messages keep their
  * nodes, changed ones are re-rendered, and leaving ones are disposed.
+ *
+ * With {@link MessageListOptions.virtual} the same component renders
+ * WINDOWED (#65): only the visible range plus an overscan band produces
+ * message nodes, heights are measured per message (cached by id, keyed on
+ * the content signature), scroll position is anchored across measurement
+ * corrections, and the streaming tail stays in-window while pinned.
  */
 export function messageList(options: MessageListOptions): ChatKitHandle {
+  if (options.virtual !== undefined) return virtualMessageList(options, options.virtual);
   const scope = componentScope();
 
   const root = document.createElement("div");
@@ -183,102 +357,6 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
   /** message id -> its rendered entry. */
   const entries = new Map<string, MessageEntry>();
 
-  /**
-   * The entry's re-render signature (#115): `content` on the simple path,
-   * the parts array's JSON on the rich path — a growing streaming tail
-   * (the trailing text part) changes the signature, so reconciliation
-   * re-renders exactly the messages that changed.
-   */
-  function entrySig(msg: ChatMessage): string {
-    if (msg.parts === undefined) return msg.content;
-    try {
-      return JSON.stringify(msg.parts) ?? msg.content;
-    } catch {
-      // Cyclic (or otherwise unserializable) payloads: fall back to a
-      // shape signature — content plus the part count — so list changes
-      // still reconcile.
-      return `${msg.content}\u0000${String(msg.parts.length)}`;
-    }
-  }
-
-  /** Render one part for the default parts renderer (#115). */
-  function renderPart(part: ChatMessagePart, msg: ChatMessage): TemplateResult {
-    switch (part.kind) {
-      case "text":
-        return html`<span class="${cls("oc-chat__text")}">${part.text}</span>`;
-      case "thinking":
-        return html`<details
-          class="${cls("oc-chat__thinking")}"
-          open="${part.collapsed === false ? "true" : undefined}"
-        ><summary class="${cls("oc-chat__thinking-label")}">Thinking</summary>${part.text}</details>`;
-      case "image":
-        return html`<img
-          class="${cls("oc-chat__image")}"
-          src="${part.src}"
-          alt="${part.alt}"
-        />`;
-      case "tool": {
-        const slot = options.renderTool;
-        if (slot !== undefined) {
-          const produced = slot(part, msg);
-          return typeof produced === "string"
-            ? html`<div class="${cls("oc-chat__tool")}">${produced}</div>`
-            : produced;
-        }
-        // Default fallback: a collapsed card with the JSON payloads —
-        // the kit's toolCard() needs a name/status the kit cannot know.
-        return html`<details class="${cls("oc-chat__tool")}"><summary class="${cls("oc-chat__tool-label")}">Tool</summary><pre class="${cls("oc-chat__tool-payload")}">${jsonText(part.call)}</pre>${
-          part.result !== undefined
-            ? html`<pre class="${cls("oc-chat__tool-payload")}">${jsonText(part.result)}</pre>`
-            : ""
-        }</details>`;
-      }
-    }
-  }
-
-  /** The default entry for a parts-bearing message (#115). */
-  function partsEntry(msg: ChatMessage): MessageEntry {
-    const parts = msg.parts ?? [];
-    const template = html`<div
-      class="${cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))}"
-      data-message-id="${msg.id}"
-    ><div class="${cls("oc-chat__content")}">${parts.map((part) => renderPart(part, msg))}</div></div>`;
-    return { nodes: [...template.fragment.childNodes], owned: template, sig: entrySig(msg) };
-  }
-
-  function defaultEntry(msg: ChatMessage): MessageEntry {
-    if (msg.parts !== undefined) return partsEntry(msg);
-    const template = html`<div
-      class="${cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))}"
-      data-message-id="${msg.id}"
-    ><div class="${cls("oc-chat__content")}">${msg.content}</div></div>`;
-    return { nodes: [...template.fragment.childNodes], owned: template, sig: entrySig(msg) };
-  }
-
-  function stringEntry(msg: ChatMessage, text: string): MessageEntry {
-    const wrapper = document.createElement("div");
-    wrapper.className = cls(cx("oc-chat__msg", `oc-chat__msg--${msg.role}`))!;
-    wrapper.setAttribute("data-message-id", msg.id);
-    const content = document.createElement("div");
-    content.className = "oc-chat__content";
-    content.textContent = text;
-    wrapper.appendChild(content);
-    return { nodes: [wrapper], sig: entrySig(msg) };
-  }
-
-  function createEntry(msg: ChatMessage): MessageEntry {
-    if (options.render === undefined) return defaultEntry(msg);
-    const produced = options.render(msg);
-    return typeof produced === "string"
-      ? stringEntry(msg, produced)
-      : { nodes: [...produced.fragment.childNodes], owned: produced, sig: entrySig(msg) };
-  }
-
-  function disposeEntry(entry: MessageEntry): void {
-    for (const node of entry.nodes) node.parentNode?.removeChild(node);
-    entry.owned?.dispose();
-  }
-
   /** Reconcile the list against `msgs`, keeping per-id nodes stable. */
   function reconcile(msgs: readonly ChatMessage[]): void {
     const seen = new Set<string>();
@@ -287,7 +365,7 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
       const prev = entries.get(msg.id);
       if (prev !== undefined && prev.sig === entrySig(msg)) continue;
       if (prev !== undefined) disposeEntry(prev);
-      entries.set(msg.id, createEntry(msg));
+      entries.set(msg.id, createEntry(msg, options));
     }
     for (const [id, entry] of [...entries]) {
       if (seen.has(id)) continue;
@@ -337,6 +415,402 @@ export function messageList(options: MessageListOptions): ChatKitHandle {
     const onJump = (): void => {
       pinned.set(true);
       listEl.scrollTop = listEl.scrollHeight;
+    };
+    jumpBtn.addEventListener("click", onJump);
+    scope.onDispose(() => jumpBtn.removeEventListener("click", onJump));
+  });
+
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(root);
+  const result = composite({ fragment, dispose: () => scope.dispose() }, scope);
+  return { result, dispose: () => scope.dispose() };
+}
+
+/* --- virtualMessageList (#65) -------------------------------------------------- */
+
+/** The same overscan default `virtualKeyed()` uses. */
+const VIRTUAL_DEFAULT_OVERSCAN = 3;
+
+/**
+ * Per-message re-measurement throttle (ms). A streaming tail changes its
+ * content signature on every chunk; re-measuring its height per chunk is a
+ * layout-thrash storm, so a CHANGED (stale-cache) message is re-measured
+ * at most once per window. Brand-new messages measure immediately.
+ */
+const MEASURE_THROTTLE_MS = 250;
+
+/**
+ * The windowed {@link messageList} (#65) — `messageList()` with
+ * {@link MessageListOptions.virtual} set. It composes core's
+ * `virtualKeyed()` viewport discipline for chat messages:
+ *
+ * - **Windowed rendering.** Only the visible range of
+ *   {@link MessageListViewport}, expanded by `overscan` items per side,
+ *   produces message nodes. Scrolled-out messages are evicted (nodes
+ *   removed, templates disposed) and re-created on return. Two
+ *   window-sized spacers (`oc-chat__sizer`) bracket the window so the
+ *   scroller's total height — and therefore the scrollbar — always
+ *   reflects the whole conversation, not just the window.
+ * - **Reconcile by id WITHIN the window.** An unchanged message (same
+ *   content signature as {@link entrySig}) keeps its exact DOM nodes
+ *   across window shifts and streaming growth; a changed one is
+ *   re-rendered; evictions dispose.
+ * - **Variable-height measurement.** Per-message heights are cached by id
+ *   and only trusted while the content signature matches (the #115
+ *   signature doubles as the cache validity key). `estimateSize` is the
+ *   pre-measurement fallback; re-measurement of changed messages is
+ *   throttled so a token-by-token tail does not re-measure per chunk.
+ * - **Scroll anchoring.** The top-most visible message is the anchor. When
+ *   measurements correct heights ABOVE the anchor (an image finishing,
+ *   markdown re-flowing), the scroll offset is carried by the same delta —
+ *   content above the viewport never jumps.
+ * - **Streaming tail.** While stick-to-bottom is pinned, the window is
+ *   computed from the BOTTOM (`total - height`), so the last message is
+ *   permanently in-window (never evicted) and growth re-pins by growing
+ *   the window, not by appending DOM. The "Jump to latest" button and the
+ *   pin re-arm exactly as in the non-virtualized list.
+ */
+function virtualMessageList(
+  options: MessageListOptions,
+  virtual: MessageListVirtualOptions,
+): ChatKitHandle {
+  const scope = componentScope();
+
+  const root = document.createElement("div");
+  root.className = cls("oc-chat")!;
+  const listEl = document.createElement("div");
+  listEl.className = cls("oc-chat__list")!;
+  listEl.setAttribute("role", "log");
+  // Window spacers: the visible slice renders BETWEEN them, so the
+  // scroller's scrollHeight is the whole (estimated+measured) total.
+  const topSizer = document.createElement("div");
+  topSizer.className = cls("oc-chat__sizer")!;
+  const bottomSizer = document.createElement("div");
+  bottomSizer.className = cls("oc-chat__sizer")!;
+  const jumpBtn = document.createElement("button");
+  jumpBtn.type = "button";
+  jumpBtn.className = cls(cx("oc-btn", "oc-btn--ghost", "oc-chat-jump"))!;
+  jumpBtn.textContent = "Jump to latest";
+  listEl.appendChild(topSizer);
+  listEl.appendChild(bottomSizer);
+  root.appendChild(listEl);
+  root.appendChild(jumpBtn);
+
+  /** Injectable surface; undefined means "wire the signals to listEl". */
+  const viewport = virtual.viewport;
+  const scrollTop: Signal<number> = viewport?.scrollTop ?? signal(0);
+  const viewHeight: Signal<number> = viewport?.height ?? signal(0);
+
+  /** True while the viewport sits at the bottom of the list. */
+  const pinned = signal(true);
+  /** The last scroll offset this component wrote for stick-to-bottom. */
+  let pinnedWrite = Number.NaN;
+  /** Whole-conversation height (signal so the pin watcher can track it). */
+  const totalPx = signal(0);
+  /** Bumped whenever a measurement lands, re-running the window pass. */
+  const measureVersion = signal(0);
+
+  /** message id -> rendered entry (only ids inside the window). */
+  const entries = new Map<string, MessageEntry>();
+  /**
+   * The measurement cache (#65): message id -> height + the content
+   * signature it was measured under. Fresh ONLY while the signatures
+   * match — a changed message falls back to `estimateSize` until the
+   * throttle lets it re-measure.
+   */
+  const heights = new Map<string, { sig: string; height: number }>();
+  /** Per-id timestamp of the last measurement attempt (throttle). */
+  const measuredAt = new Map<string, number>();
+
+  /** Scroll anchor (#65): top-most visible message id + its previous offset. */
+  let anchorId: string | null = null;
+  let anchorOffset: number | null = null;
+
+  /** The latest message array + id->index map (for RO callbacks). */
+  let indexById = new Map<string, number>();
+  let lastMsgs: readonly ChatMessage[] = [];
+
+  const overscan = Math.max(0, Math.trunc(virtual.overscan ?? VIRTUAL_DEFAULT_OVERSCAN));
+
+  /** Height of a message at `index`: fresh cache > viewport.measured > estimate > default. */
+  function sizeAt(msg: ChatMessage, index: number): number {
+    const cached = heights.get(msg.id);
+    if (
+      cached !== undefined &&
+      cached.sig === entrySig(msg) &&
+      Number.isFinite(cached.height) &&
+      cached.height > 0
+    ) {
+      return cached.height;
+    }
+    const explicit = viewport?.measured?.(index);
+    if (typeof explicit === "number" && Number.isFinite(explicit) && explicit >= 0) {
+      return explicit;
+    }
+    const estimate = virtual.estimateSize(msg);
+    if (Number.isFinite(estimate) && estimate >= 0) return estimate;
+    return DEFAULT_ITEM_SIZE;
+  }
+
+  /** Cache the height under the message's CURRENT signature. Returns
+   *  true when the cache actually changed (-> re-window). */
+  function storeMeasurement(msg: ChatMessage, height: number): boolean {
+    if (!Number.isFinite(height) || height <= 0) return false;
+    const sig = entrySig(msg);
+    measuredAt.set(msg.id, Date.now());
+    const prev = heights.get(msg.id);
+    if (prev !== undefined && prev.sig === sig && prev.height === height) return false;
+    heights.set(msg.id, { sig, height });
+    return true;
+  }
+
+  /** Rendered-node height (real DOM only — jsdom reports 0, correctly skipped). */
+  function domHeight(entry: MessageEntry | undefined): number {
+    const first = entry?.nodes[0];
+    // Element check without the `Element` global (which a bare test DOM
+    // may not install): nodeType 1 is an element.
+    if (first !== undefined && first.nodeType === 1) {
+      return (first as Element).getBoundingClientRect().height;
+    }
+    return 0;
+  }
+
+  /**
+   * Measure one in-window message into the cache, honoring the throttle:
+   * a fresh entry skips; a STALE entry (content changed since it was
+   * measured) re-measures at most every {@link MEASURE_THROTTLE_MS}, so a
+   * streaming tail never re-measures per chunk. The height comes from
+   * `virtual.measure` (the app's "measure on stream done" seam) or, failing
+   * that, from the rendered nodes.
+   */
+  function maybeMeasure(msg: ChatMessage, entry: MessageEntry | undefined): boolean {
+    const cached = heights.get(msg.id);
+    if (cached !== undefined && cached.sig === entrySig(msg)) return false;
+    if (cached !== undefined && Date.now() - (measuredAt.get(msg.id) ?? 0) < MEASURE_THROTTLE_MS) {
+      return false;
+    }
+    const produced = virtual.measure?.(msg);
+    return storeMeasurement(msg, produced !== undefined ? produced : domHeight(entry));
+  }
+
+  /** Late-layout corrections (images, webfonts) re-measure through the RO. */
+  const observedNodes = new WeakMap<Element, string>();
+  const resizer =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver((records) => {
+          if (records.some((record) => record.target === listEl)) {
+            viewHeight.set(listEl.clientHeight);
+          }
+          let changed = false;
+          for (const record of records) {
+            const el = record.target as Element;
+            if (el === listEl) continue;
+            const id = observedNodes.get(el);
+            if (id === undefined) continue;
+            const index = indexById.get(id);
+            if (index === undefined) continue;
+            const msg = lastMsgs[index];
+            if (msg === undefined || msg.id !== id) continue;
+            // The throttle applies here too: a streaming tail's ResizeObserver
+            // fires per layout change, and heights change per token.
+            const cached = heights.get(msg.id);
+            if (
+              cached !== undefined &&
+              cached.sig === entrySig(msg) ||
+              (cached !== undefined &&
+                Date.now() - (measuredAt.get(msg.id) ?? 0) < MEASURE_THROTTLE_MS)
+            ) {
+              continue;
+            }
+            if (storeMeasurement(msg, el.getBoundingClientRect().height)) changed = true;
+          }
+          if (changed) measureVersion.update((v) => v + 1);
+        })
+      : undefined;
+
+  /** One windowing pass: sizes, anchoring, window, reconcile, measure. */
+  function runPass(msgs: readonly ChatMessage[]): void {
+    // Re-window when measurements land (and track the viewport signals).
+    void measureVersion();
+    lastMsgs = msgs;
+    indexById = new Map<string, number>();
+    for (let i = 0; i < msgs.length; i += 1) indexById.set(msgs[i]!.id, i);
+
+    const n = msgs.length;
+    const sizes = new Array<number>(n);
+    const offsets = new Array<number>(n + 1);
+    offsets[0] = 0;
+    for (let i = 0; i < n; i += 1) {
+      sizes[i] = sizeAt(msgs[i]!, i);
+      offsets[i + 1] = offsets[i]! + sizes[i]!;
+    }
+    const total = offsets[n]!;
+    totalPx.set(total);
+    const vh = Math.max(0, viewHeight());
+
+    let top = Math.max(0, scrollTop());
+    if (pinned()) {
+      // Stick-to-bottom: the window is computed from the bottom, so the
+      // streaming tail is IN the window before the DOM scroll catches up —
+      // growth re-pins by growing the window, never by evicting the tail.
+      top = Math.max(0, total - vh);
+    } else if (anchorId !== null && anchorOffset !== null) {
+      // Scroll anchoring: content ABOVE the anchor moved (a measurement
+      // corrected an earlier message) — carry the viewport by the same
+      // delta so nothing jumps above the visible range.
+      const index = indexById.get(anchorId);
+      if (index !== undefined) {
+        const delta = offsets[index]! - anchorOffset;
+        if (delta !== 0) {
+          top = Math.max(0, top + delta);
+          anchorOffset = offsets[index]!;
+          scrollTop.set(top);
+        }
+      }
+    }
+
+    // Visible range scan — virtualKeyed's computeRange discipline: first
+    // item overlapping [top, bottom), last item reaching the bottom.
+    let start = -1;
+    let end = n;
+    const bottom = top + vh;
+    for (let i = 0; i < n; i += 1) {
+      if (start === -1 && offsets[i]! + sizes[i]! > top) start = i;
+      if (start !== -1 && offsets[i + 1]! >= bottom) {
+        end = i + 1;
+        break;
+      }
+    }
+    if (start === -1) {
+      // Scrolled past all content (or empty): clamp to the last item.
+      start = n - 1;
+      end = n;
+    }
+    const anchorIndex = Math.min(Math.max(start, 0), Math.max(n - 1, 0));
+    anchorId = n === 0 ? null : msgs[anchorIndex]!.id;
+    anchorOffset = n === 0 ? null : offsets[anchorIndex]!;
+    const winStart = Math.max(0, start - overscan);
+    const winEnd = Math.min(n, end + overscan);
+
+    // Evict everything outside the window: nodes out, templates disposed.
+    const inWindow = new Set<string>();
+    for (let i = winStart; i < winEnd; i += 1) inWindow.add(msgs[i]!.id);
+    for (const [id, entry] of entries) {
+      if (inWindow.has(id)) continue;
+      entries.delete(id);
+      if (resizer !== undefined && entry.nodes[0] !== undefined && entry.nodes[0].nodeType === 1) {
+        resizer.unobserve(entry.nodes[0] as Element);
+      }
+      disposeEntry(entry);
+    }
+
+    // Reconcile by id WITHIN the window, in two stages: first dispose the
+    // changed/absent entries and create the replacements (never while the
+    // placement cursor is still walking), then place every window node.
+    for (let i = winStart; i < winEnd; i += 1) {
+      const msg = msgs[i]!;
+      const prev = entries.get(msg.id);
+      if (prev !== undefined && prev.sig === entrySig(msg)) continue;
+      if (prev !== undefined) {
+        if (resizer !== undefined && prev.nodes[0] !== undefined && prev.nodes[0].nodeType === 1) {
+          resizer.unobserve(prev.nodes[0] as Element);
+        }
+        disposeEntry(prev);
+      }
+      const entry = createEntry(msg, options);
+      entries.set(msg.id, entry);
+      const first = entry.nodes[0];
+      // Observing a not-yet-attached node is fine: the RO reports once it
+      // is in the document and laid out (never in jsdom — no layout).
+      if (resizer !== undefined && first !== undefined && first.nodeType === 1) {
+        resizer.observe(first as Element);
+        observedNodes.set(first as Element, msg.id);
+      }
+    }
+
+    // Placement: walk the window in order; nodes already in place (the
+    // survivors of a window shift or of streaming growth) are never
+    // touched — identity and focus survive for free.
+    let cursor: Node | null = topSizer.nextSibling;
+    for (let i = winStart; i < winEnd; i += 1) {
+      const entry = entries.get(msgs[i]!.id)!;
+      for (const node of entry.nodes) {
+        if (node !== cursor) listEl.insertBefore(node, cursor);
+        cursor = node.nextSibling;
+      }
+    }
+
+    // Spacers: the window renders between them, so the scroller's total
+    // height is the whole conversation's (estimated + measured) height.
+    topSizer.style.height = `${String(n === 0 ? 0 : offsets[Math.min(winStart, n)]!)}px`;
+    bottomSizer.style.height = `${String(n === 0 ? 0 : total - offsets[Math.min(winEnd, n)]!)}px`;
+
+    if (pinned()) {
+      // Re-pin to the NEW bottom (list growth, tail growth, or a height
+      // correction) — the DOM scroll follows through the scroll signal.
+      pinnedWrite = Math.max(0, total - vh);
+      scrollTop.set(pinnedWrite);
+    }
+
+    // Measure the window's messages (throttled per id; see maybeMeasure).
+    let changed = false;
+    for (let i = winStart; i < winEnd; i += 1) {
+      if (maybeMeasure(msgs[i]!, entries.get(msgs[i]!.id))) changed = true;
+    }
+    if (changed) measureVersion.update((v) => v + 1);
+  }
+
+  scope.run(() => {
+    scope.onDispose(() => {
+      for (const entry of entries.values()) disposeEntry(entry);
+      entries.clear();
+      resizer?.disconnect();
+    });
+
+    // The jump affordance shows exactly while unpinned.
+    effect(() => {
+      if (pinned()) jumpBtn.setAttribute("hidden", "true");
+      else jumpBtn.removeAttribute("hidden");
+    });
+
+    // The pin watcher: any scroll offset that is NOT this component's own
+    // stick-to-bottom write re-arms or breaks the pin by distance from the
+    // bottom (same 16px band as the non-virtualized list).
+    effect(() => {
+      const top = scrollTop();
+      if (top === pinnedWrite) return;
+      const distance = totalPx() - top - Math.max(0, viewHeight());
+      pinned.set(distance <= BOTTOM_EPSILON_PX);
+    });
+
+    // The windowing pass: messages, scroll, viewport height and landed
+    // measurements are all ordinary reactive inputs.
+    effect(() => {
+      runPass(options.messages());
+    });
+
+    if (viewport === undefined) {
+      // Real-DOM wiring: the scroller's scroll events and size feed the
+      // signals, and the signal drives the scroller back.
+      const onScroll = (): void => {
+        scrollTop.set(listEl.scrollTop);
+      };
+      listEl.addEventListener("scroll", onScroll);
+      scope.onDispose(() => listEl.removeEventListener("scroll", onScroll));
+      effect(() => {
+        const t = scrollTop();
+        if (listEl.scrollTop !== t) listEl.scrollTop = t;
+      });
+      if (resizer !== undefined) {
+        resizer.observe(listEl);
+        viewHeight.set(listEl.clientHeight);
+      }
+    }
+
+    const onJump = (): void => {
+      // Re-arm the pin; the windowing pass (which tracks `pinned`) then
+      // scrolls to the new bottom.
+      pinned.set(true);
     };
     jumpBtn.addEventListener("click", onJump);
     scope.onDispose(() => jumpBtn.removeEventListener("click", onJump));

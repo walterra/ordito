@@ -63,6 +63,8 @@ export {
   type ChatToolPart,
   type ChatKitHandle,
   type MessageListOptions,
+  type MessageListViewport,
+  type MessageListVirtualOptions,
   type ComposerOptions,
   type ComposerHandle,
   type ToolStatus,
