@@ -225,6 +225,7 @@ const REQUIRED_TYPE_EXPORTS = [
   "Surface",
   "SurfaceOptions",
   "Table",
+  "TemplateRef",
   "TemplateResult",
   "TextNode",
   "Trace",
