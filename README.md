@@ -87,6 +87,22 @@ const dispose = hydrate(root, () => view); // bind onto the existing markup,
 - `encodeTable` / `decodeTable` / `roundTripTable` — ordito's own versioned binary wire format: zero-copy numeric columns, bool validity bitmaps, and a documented Arrow mapping for the transport seam between workers/servers.
 - **`@orditojs/arrow`** (companion package) — `arrowTable(bytes)` decodes an Arrow IPC stream (primitive types, utf8, dictionary encoding, validity bitmaps, multi-batch append) into a `Table`; numeric columns are typed-array views into the input buffer. `rawTable()` in core is the public seam for adapter authors.
 
+## Streaming chat/assistant text
+
+`stream()` is an append-only reactive text buffer with a ResourceState-shaped status channel: `send()` streams a response into `text` (chunks batch through the scheduler — N chunks in a microtask cost ONE recompute), `abort()` mid-stream keeps what arrived, and `transform` unwraps transport framing (SSE `data:` lines, JSON deltas). Agent runs emit several assistant messages per turn (text → tool calls → results → final text), and the buffer layers per-message views over the whole-turn accumulation without resetting it (#97):
+
+```ts
+const s = stream();
+s.push("Hello "); s.push("world");   // message 1 streams into tail
+s.mark();                            // boundary → segments: ["Hello world"], tail resets
+s.mark();                            // a tool-call message: no text, commits nothing
+s.push("! Done");                    // final message streams into tail
+s.discard();                         // hide an aborted partial — stays in text, never rendered
+s.text();                            // "Hello world! Done" — the FULL turn, intact
+```
+
+`mark()` drains the pending chunk queue before committing, so no chunk can land on the wrong side of a boundary, and the drain replaces the scheduled flush rather than adding a wake — the streaming-markdown renderer's wake discipline is unaffected. `discard()` hides an aborted partial message from the per-message views while keeping the full-turn buffer.
+
 ## Also in the box
 
 - **Canvas surfaces** — `surface()` bindings redrawn by graph invalidation, not per-point listeners.
