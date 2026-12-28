@@ -13,9 +13,11 @@ Package releases for `@orditojs/core` are managed with [changesets](https://gith
 
 ## Core minor bumps (release-notes checklist)
 
-Companions peer-depend on core (`>=0.9.0 <0.11.0`) so hosts resolve ONE kernel instance. When a release publishes a new core **minor** (e.g. 0.11.0), the release notes must carry:
+Companions peer-depend on core at a strict-to-current-minor range (`^<core's next minor>.0`, pre-1.0.0 stance: no cross-minor overclaim), and `.changeset/config.json` sets `onlyUpdatePeerDependentsWhenOutOfRange` so changesets never escalates a companion to a major while core's next version stays in range. The CI peer-range guard (`packages/core/test/peer-range-guard.test.ts`) fails when core's upcoming version (per pending changesets) falls out of a companion's range — that failure means a deliberate re-pin of that companion's peer range (normally to the new `^<minor>.0`), never a range widening and never letting changesets bump it to 1.0.0.
 
-1. a line that the companions' peer range still tops out below it — strict installers (pnpm) will resolve a second core copy until the companions ship a widened range;
+If a release publishes a new core **minor** without re-testing/re-pinning the companions in the same release train, the release notes must carry:
+
+1. a line that the companions' peer range tops out below it — strict installers (pnpm) will resolve a second core copy until the companions re-pin;
 2. the host-side dedupe recipe, verbatim:
 
    ```yaml
@@ -26,7 +28,7 @@ Companions peer-depend on core (`>=0.9.0 <0.11.0`) so hosts resolve ONE kernel i
 
    followed by a reinstall and a re-test of the host suite (core's runtime guard `console.warn`s once if a duplicate instance is still loaded).
 
-If the release also widens the companions' range (companions re-tested against the new minor in the same release train), note that instead — then no override is needed.
+If the release also re-pins the companions' range (companions re-tested against the new minor in the same release train), note that instead — then no override is needed.
 
 ## Prerequisites (repo settings, one-time)
 

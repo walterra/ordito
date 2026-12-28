@@ -174,10 +174,10 @@ Bundlers tree-shake the barrel (`sideEffects: false`), so the barrel import cost
 ## Single core instance — companions peer-depend on core
 
 Every companion package (`arrow`, `icons`, `markdown`, `testing`, `ui-components`)
-declares `@orditojs/core` as a **peer dependency**, range `>=0.9.0 <0.11.0`:
+declares `@orditojs/core` as a **peer dependency**, range `^0.11.0`:
 
 ```
-peerDependencies:  "@orditojs/core": ">=0.9.0 <0.11.0"   # what YOUR app must provide
+peerDependencies:  "@orditojs/core": "^0.11.0"            # what YOUR app must provide
 devDependencies:   "@orditojs/core": "workspace:^"        # what CI tests against (built in-repo)
 ```
 
@@ -191,11 +191,12 @@ that never retrigger your signals — empty renders, no error). Core's
 without core, so it is never an optional peer.
 
 **What the range means.** CI builds and tests each companion against the
-workspace core (currently 0.10.x — that is the version the range is
-"tested against"). `>=0.9.0` is the floor: core has removed nothing the
-companions use since 0.9.0. `<0.11.0` is the ceiling: the range is not claimed
-past the newest minor CI has run, so a core 0.11 release requires re-running the
-companion suites and re-cutting the companions with a widened range.
+workspace core (that is the version the range is "tested against"). The range is
+deliberately strict-to-current-minor (`^0.11.0`): the ecosystem is pre-1.0.0, so
+no range is claimed across minor boundaries. A core minor release (e.g. 0.12.0)
+falls OUT of the range by design — a CI guard (`packages/core/test/peer-range-guard.test.ts`)
+then fails and the fix is a deliberate re-pin of the companions' range (after
+re-running the companion suites), not a widening.
 
 **Dedupe recipe for strict installers (pnpm).** If your app pins a core version
 the companions' peer range can't satisfy (e.g. you bump core to 0.11.x), dedupe

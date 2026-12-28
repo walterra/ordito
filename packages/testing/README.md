@@ -103,7 +103,7 @@ MIT
 
 ## Single core instance — `@orditojs/core` is a peer dependency
 
-`@orditojs/testing` declares `@orditojs/core` as a **peer dependency** (`>=0.9.0 <0.11.0`): your app pins one core version and this package uses that exact instance. The kernel identity is load-bearing — signals and effects only interact within ONE module instance — so a second core copy fails silently: effects registered here never retrigger your app's signals.
+`@orditojs/testing` declares `@orditojs/core` as a **peer dependency** (`^0.11.0`): your app pins one core version and this package uses that exact instance. The kernel identity is load-bearing — signals and effects only interact within ONE module instance — so a second core copy fails silently: effects registered here never retrigger your app's signals.
 
 If your package manager resolves a second copy anyway (e.g. after your app bumps core past the range), dedupe with an override and re-test:
 

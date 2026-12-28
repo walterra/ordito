@@ -48,7 +48,7 @@
     "unified": "^11.0.5"
   },
   "peerDependencies": {
-    "@orditojs/core": ">=0.9.0 <0.11.0"
+    "@orditojs/core": "^0.11.0"
   },
   "devDependencies": {
     "@orditojs/core": "workspace:^",
