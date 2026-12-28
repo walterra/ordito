@@ -1,0 +1,14 @@
+{
+  "name": "ticker-demo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "live market ticker & leaderboard demo — test-only workspace deps; the demo itself ships zero runtime dependencies (browser code resolves @orditojs/core through the import map)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@orditojs/core": "workspace:*",
+    "jsdom": "^31.3.0"
+  }
+}
