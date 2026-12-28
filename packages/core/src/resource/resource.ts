@@ -8,6 +8,7 @@
  * has passed.
  */
 
+import type { Versioned } from "../kernel/signal.ts";
 import {
   applyOptimisticWrite,
   forEachEntry,
@@ -33,8 +34,19 @@ export interface ResourceState<T> {
   updatedAt: number;
 }
 
-/** A reactive, keyed resource. Call it to read its state (tracked). */
-export interface Resource<T> {
+/**
+ * A reactive, keyed resource. Call it to read its state (tracked).
+ *
+ * Extends {@link Versioned}: a resource carries the kernel's subscription
+ * surface (`subscribe` + monotonic `version`), passed through from its
+ * internal state signal. External stores (React `useSyncExternalStore`,
+ * Svelte stores, Vue refs) can subscribe directly —
+ * `useSyncExternalStore(res.subscribe, res.peek)` — without a
+ * tracked-read bridge through an effect. `set` is deliberately NOT part
+ * of this surface: resource state is written only by the fetch pipeline
+ * and `updateResource()`.
+ */
+export interface Resource<T> extends Versioned {
   /** Tracked read: records a dependency on the active collector. */
   (): ResourceState<T>;
   /** Untracked read. */
@@ -189,6 +201,13 @@ export function resource<T>(
   const api = read as Resource<T>;
   api.peek = () => entry.stateSignal.peek();
   api.refresh = refresh;
+  api.subscribe = (listener: () => void): (() => void) => entry.stateSignal.subscribe(listener);
+  // Live getter, not a snapshot: Versioned semantics require `version` to
+  // track the current kernel stamp for as long as the resource lives.
+  Object.defineProperty(api, "version", {
+    get: () => entry.stateSignal.version,
+    enumerable: true,
+  });
   Object.defineProperty(api, "key", { value: key, enumerable: true });
   entry.refetch = refresh;
   return api;
