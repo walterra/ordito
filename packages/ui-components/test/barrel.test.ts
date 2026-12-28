@@ -39,8 +39,9 @@ const DIST_DIR = new URL("../dist/", import.meta.url);
 const DIST_DTS = new URL("../dist/index.d.ts", import.meta.url);
 
 /**
- * The public type surface of @orditojs/ui-components as of the #77 fix
- * (@as of the #77 fix: the chat-kit handle types ChatKitHandle/ComposerHandle and ToolStatus (exposed by ToolCardOptions.status) joined the barrel.@). Deletions and renames of these names must update this
+ * The public type surface of @orditojs/ui-components as of the #94 change
+ * (FieldControlAttributes — field()'s `control` passthrough — joined the
+ * barrel, alongside the chat-kit handle types from #77). Deletions and renames of these names must update this
  * list on purpose.
  */
 const REQUIRED_TYPE_EXPORTS = [
@@ -54,6 +55,7 @@ const REQUIRED_TYPE_EXPORTS = [
   "ComposerOptions",
   "DropdownItem",
   "DropdownOptions",
+  "FieldControlAttributes",
   "FieldOptions",
   "FieldType",
   "ModalOptions",

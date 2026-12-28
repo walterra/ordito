@@ -21,12 +21,66 @@
  *   <button type="submit">Sign up</button>
  * </form>`;
  * ```
+ *
+ * ## Forwarding control attributes and reaching the control
+ *
+ * `control` forwards the per-control attributes consumers commonly need
+ * (`autofocus`, `name`, `maxlength`, `min`, `max`, `autocomplete`,
+ * `readonly`, `disabled`) onto the rendered input/textarea; anything the
+ * component owns (`value`/two-way binding, `class`, `id`, the aria pair)
+ * stays unforwardable — the type rejects it and the runtime never reads
+ * unknown keys. Every forwarded attribute lands as an HTML ATTRIBUTE, never
+ * an IDL property: presence semantics match the html runtime's attribute
+ * slots (and the server-side serializer), `[disabled]`/`[readonly]` CSS
+ * selectors keep matching, and serializing the tree (`outerHTML`, SSR) shows
+ * exactly what the DOM reports.
+ *
+ * ```ts
+ * field({
+ *   form, name: "title", label: "Title",
+ *   control: { name: "title", maxlength: 120, autofocus: true },
+ *   ref: (el) => el?.focus(), // microtask after render; null on dispose
+ * });
+ * ```
  */
 import { computed, html, type FormApi, type TemplateResult } from "@orditojs/core";
 import { cls, cx } from "./classes.ts";
 
 /** Input controls `field()` can render. */
 export type FieldType = "text" | "email" | "password" | "number" | "tel" | "url" | "textarea";
+
+/**
+ * Per-control attributes `field()` forwards onto the rendered control via
+ * the `control` option. Declared as an explicit interface rather than
+ * `Partial<Pick<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+ * …>>` because the union's key set is the intersection: `min`/`max` exist
+ * on neither `<textarea>` nor `<select>`, `maxlength` on neither `<select>`
+ * — a union `Pick` would not typecheck, and `field()` renders only
+ * `<input>`/`<textarea>` anyway.
+ *
+ * Attribute semantics: each key becomes an HTML attribute when set (booleans
+ * via presence, so `false`/omitted means absent). The component-owned
+ * attributes — `value`, `class`, `id`, `aria-invalid`, `aria-describedby` —
+ * are never forwarded and cannot be overridden.
+ */
+export interface FieldControlAttributes {
+  /** Marks the control for autofocus on page load. */
+  autofocus?: boolean;
+  /** The control's form-submission name. */
+  name?: string;
+  /** Maximum input length (input/textarea). */
+  maxlength?: number;
+  /** Autocomplete token (e.g. `"email"`, `"name"`, `"off"`). */
+  autocomplete?: string;
+  /** Disables the control (e.g. locking a fieldset during submit). */
+  disabled?: boolean;
+  /** Read-only control the user cannot edit but the form still submits. */
+  readonly?: boolean;
+  /** Numeric/minimum bound (typed inputs). */
+  min?: string | number;
+  /** Numeric/maximum bound (typed inputs). */
+  max?: string | number;
+}
 
 /** Options for {@link field}. */
 export interface FieldOptions<T, K extends keyof T> {
@@ -42,6 +96,24 @@ export interface FieldOptions<T, K extends keyof T> {
   placeholder?: string;
   /** Extra classes appended after the semantic ones. */
   class?: string;
+  /**
+   * Attributes forwarded onto the rendered control (see
+   * {@link FieldControlAttributes}). Component-owned attributes (`value`,
+   * `class`, `id`, the aria pair) are never overridden.
+   */
+  control?: FieldControlAttributes;
+  /**
+   * Ref callback for the rendered control element — the escape hatch for
+   * anything the attributes can't express (focus, scroll, measuring).
+   *
+   * Lifecycle: called once with the control element on a microtask after
+   * this field is constructed — by the time it runs, a synchronously
+   * mounted template (`render`/`mount`) has the element in the document,
+   * so `el.focus()` works directly. If the template is disposed before the
+   * callback fires (constructed and thrown away), it never runs; otherwise
+   * it is called once with `null` on dispose.
+   */
+  ref?: (el: HTMLInputElement | HTMLTextAreaElement | null) => void;
 }
 
 /** Monotonic id source — SSR-safe (no document access at module level). */
@@ -78,7 +150,16 @@ function controlBinding(leaf: {
 export function field<T extends Record<string, unknown>, K extends keyof T>(
   options: FieldOptions<T, K>,
 ): TemplateResult {
-  const { form, name, label, type = "text", placeholder, class: extra } = options;
+  const { form, name, label, type = "text", placeholder, class: extra, ref } = options;
+  // Only these keys are ever read off `control` — unknown keys a JS caller
+  // slips in (id/class/value/aria-…) are ignored, so the component-owned
+  // attribute set is unforgeable at runtime, not just at the type level.
+  const control = options.control ?? {};
+  // Boolean attrs go by presence (the runtime strips falsy values);
+  // `maxlength={0}` is meaningful, so numeric attrs test for nullish only.
+  const present = (v: boolean | undefined): string | undefined => (v ? "true" : undefined);
+  const numeric = (v: string | number | undefined): string | undefined =>
+    v === undefined ? undefined : String(v);
   const api = form.fields[name] as unknown;
   if (
     typeof api !== "object" ||
@@ -111,13 +192,19 @@ export function field<T extends Record<string, unknown>, K extends keyof T>(
   // must interpolate a truthy string ("true"), never "".
   const dirtyHidden = computed(() => (leaf.dirty() ? undefined : "true"));
 
-  const control =
+  const controlTemplate =
     type === "textarea"
       ? html`<textarea
           class="oc-field__input"
           id="${id}"
           aria-invalid="${invalid}"
           aria-describedby="${errorId}"
+          name="${control.name ?? undefined}"
+          maxlength="${numeric(control.maxlength)}"
+          autocomplete="${control.autocomplete ?? undefined}"
+          autofocus="${present(control.autofocus)}"
+          disabled="${present(control.disabled)}"
+          readonly="${present(control.readonly)}"
           value="${binding}"
         >${binding.peek()}</textarea>`
       : html`<input
@@ -127,13 +214,55 @@ export function field<T extends Record<string, unknown>, K extends keyof T>(
           placeholder="${placeholder ?? undefined}"
           aria-invalid="${invalid}"
           aria-describedby="${errorId}"
+          name="${control.name ?? undefined}"
+          maxlength="${numeric(control.maxlength)}"
+          autocomplete="${control.autocomplete ?? undefined}"
+          autofocus="${present(control.autofocus)}"
+          disabled="${present(control.disabled)}"
+          readonly="${present(control.readonly)}"
+          min="${numeric(control.min)}"
+          max="${numeric(control.max)}"
           value="${binding}"
         />`;
 
-  return html`<div class="${wrapperClass}">
+  // The single-element control template's fragment holds exactly the control;
+  // interpolation into the wrapper below MOVES (never clones) the node, so
+  // this reference stays the mounted element — the basis of the ref callback.
+  const controlEl = controlTemplate.fragment.firstElementChild as
+    | HTMLInputElement
+    | HTMLTextAreaElement
+    | null;
+
+  const result = html`<div class="${wrapperClass}">
     <label class="oc-field__label" for="${id}">${label}</label>
-    ${control}
+    ${controlTemplate}
     <span class="oc-field__dirty" aria-hidden="true" hidden="${dirtyHidden}">edited</span>
     <span class="oc-field__error" id="${errorId}" role="alert">${errorText}</span>
   </div>`;
+
+  if (ref === undefined || controlEl === null) {
+    return result;
+  }
+
+  // Ref lifecycle: microtask after construction (a synchronous render/mount
+  // has attached the element by then), `null` on dispose. Disposing before
+  // the callback fires cancels it — the caller never saw the element, so it
+  // must not see a phantom null either.
+  let disposed = false;
+  let delivered = false;
+  queueMicrotask(() => {
+    if (disposed) return;
+    delivered = true;
+    ref(controlEl);
+  });
+
+  return {
+    fragment: result.fragment,
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      if (delivered) ref(null);
+      result.dispose();
+    },
+  };
 }
