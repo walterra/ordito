@@ -81,6 +81,89 @@ export function clearResourceCache(): void {
 }
 
 /**
+ * Drop the entry for `key`, returning whether it was removed.
+ *
+ * Treats a live optimistic hold as a refusal: while `optimisticHolds > 0`
+ * the entry's state is an uncommitted optimistic write owned by a mutation
+ * run, and evicting it would leave that run's release/rollback operating on
+ * an orphan — the eviction returns `false` and the entry stays. Retry once
+ * the run settles (the hold drains). An inflight fetch is NOT a refusal:
+ * like {@link clearResourceCache}, eviction aborts it and clears the
+ * bookkeeping, so its late settle lands on the detached entry and is
+ * discarded; a later consumer re-joins the key with a fresh entry and fetch.
+ */
+export function evictResource(key: string): boolean {
+  const entry = registry.get(key);
+  if (entry === undefined) return false;
+  if (entry.optimisticHolds > 0) return false;
+  entry.controller?.abort();
+  entry.inflight = undefined;
+  entry.controller = undefined;
+  entry.forced = false;
+  registry.delete(key);
+  return true;
+}
+
+/**
+ * Evict all but the `keep` most-recently-settled entries whose key starts
+ * with `prefix` (an empty prefix matches every key), returning how many
+ * entries were evicted. `keep` is clamped to zero: `evictOldestResources(p, 0)`
+ * evicts the whole prefix's unprotected population.
+ *
+ * "Most recent" is `updatedAt` (epoch ms of the last successful settle),
+ * descending; ties break by insertion order — the later-inserted entry of
+ * two equal-`updatedAt` keys counts as more recent and is kept. This is the
+ * bounded-growth primitive for keyed-cache consumers (e.g. date-range
+ * resources keyed per range) that want their per-prefix population capped.
+ *
+ * Never-settled entries (`updatedAt === 0`) are evicted FIRST and never
+ * occupy the `keep` budget: they carry no server truth yet, so dropping
+ * them costs nothing — a consumer that re-joins the key refetches. Settled
+ * entries take the budget in recency order; overflow plus every
+ * never-settled entry is evicted.
+ *
+ * Entries are evicted exactly like {@link evictResource}: a live optimistic
+ * hold protects an entry (it is skipped entirely — never evicted, never
+ * counted against `keep`), and an evicted entry's inflight fetch is aborted
+ * with its late settle discarded.
+ */
+export function evictOldestResources(prefix: string, keep: number): number {
+  // Insertion index: a stable tie-break for equal updatedAt values.
+  const insertedAt = new Map<string, number>();
+  let order = 0;
+  for (const key of registry.keys()) insertedAt.set(key, order++);
+
+  const settled: { key: string; entry: CacheEntry<unknown> }[] = [];
+  const unsettled: { key: string; entry: CacheEntry<unknown> }[] = [];
+  for (const [key, entry] of registry) {
+    if (!key.startsWith(prefix)) continue;
+    // A live optimistic hold protects the entry: skip it entirely.
+    if (entry.optimisticHolds > 0) continue;
+    if (entry.updatedAt > 0) settled.push({ key, entry });
+    else unsettled.push({ key, entry });
+  }
+
+  // Most-recent first: higher updatedAt wins; ties keep the later insert.
+  settled.sort((a, b) => {
+    if (a.entry.updatedAt !== b.entry.updatedAt) return b.entry.updatedAt - a.entry.updatedAt;
+    return insertedAt.get(b.key)! - insertedAt.get(a.key)!;
+  });
+
+  const budget = Math.max(0, Math.floor(keep));
+  const evicted: { key: string; entry: CacheEntry<unknown> }[] = settled.slice(budget);
+  evicted.push(...unsettled);
+
+  for (const { key, entry } of evicted) {
+    entry.controller?.abort();
+    entry.inflight = undefined;
+    entry.controller = undefined;
+    entry.forced = false;
+    registry.delete(key);
+  }
+  return evicted.length;
+}
+
+/**
  * Iterate every entry in the registry with its key, in insertion order.
  * Read-only: the visitor must not mutate the registry while iterating.
  */
