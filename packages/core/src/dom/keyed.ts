@@ -74,6 +74,55 @@ function isReactiveSource(
  * key ...")`. Returns a TemplateResult usable anywhere `html` accepts one
  * (text slot); disposing it stops the source effect and disposes every
  * surviving item template.
+ *
+ * ### Nested lists
+ *
+ * A reactive source updates **its own list only**. An entry whose key
+ * survives a reconcile is reused without `render(item)` running again —
+ * that is the identity guarantee above, applied per level. So when a
+ * `keyed()` render callback creates a nested `keyed()`, two rules follow:
+ *
+ * 1. **The nested source must be reactive end-to-end.** A plain array read
+ *    off the item (`column.groups`) is captured once, when the item first
+ *    appears. If the upstream data later changes under an unchanged outer
+ *    key, `render` never runs again and the inner list keeps the old items
+ *    forever. Re-derive the nested source from the top-level reactive
+ *    source by key:
+ *
+ *    ```ts
+ *    // STALE: column.groups is captured at render time.
+ *    keyed(columns, { key: (c) => c.name }, (column) =>
+ *      html`<section>${keyed(column.groups, keyByDate, renderGroup)}</section>`,
+ *    );
+ *
+ *    // FIX: the inner source is a computed re-derived by key.
+ *    keyed(columns, { key: (c) => c.name }, (column) => {
+ *      const groups = computed(() => columns().find((c) => c.name === column.name)?.groups ?? []);
+ *      return html`<section>${keyed(groups, keyByDate, renderGroup)}</section>`;
+ *    });
+ *    ```
+ *
+ * 2. **Content that must update for an unchanged key goes through bindings
+ *    or the key itself.** Re-deriving the source propagates *structure*
+ *    (inserts and evictions flow into the inner list), but a mutated field
+ *    under an existing key does not re-render the inner item either. Render
+ *    such fields through a `computed` interpolated in the item template, or
+ *    include the mutable field in the key (which recreates the item —
+ *    losing its DOM state — whenever the field changes):
+ *
+ *    ```ts
+ *    keyed(groups, { key: (g) => g.date }, (group) => {
+ *      // title stays live under an unchanged date key:
+ *      const title = computed(() =>
+ *        columns().find((c) => c.name === column.name)?.groups
+ *          .find((x) => x.date === group.date)?.title ?? "",
+ *      );
+ *      return html`<p>${title}</p>`;
+ *    });
+ *    ```
+ *
+ * A worked two-level example lives in `examples/nested-keyed.ts`;
+ * `test/keyed-nested.test.ts` pins each of the behaviors above.
  */
 export function keyed<T>(
   source: Signal<T[]> | Computed<T[]> | readonly T[],
