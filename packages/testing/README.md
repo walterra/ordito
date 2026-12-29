@@ -8,6 +8,14 @@ npm install --save-dev @orditojs/testing @orditojs/core @testing-library/dom jsd
 
 (`@orditojs/testing` peer-depends on `@orditojs/core` — one shared kernel instance — and depends on `@testing-library/dom` at runtime; you supply jsdom — or any DOM — yourself, exactly as with `@orditojs/core/testing`.)
 
+> **Dependencies.** This package is a maintainer-approved exception to
+> ordito's zero-runtime-deps rule for `@orditojs/core` (see `AGENTS.md`,
+> rule 1). The reason: wrapping `@testing-library/dom` *is the point* — it
+> supplies the ergonomic, well-debugged query layer (role/text/label
+> queries, failure messages), while this package supplies what RTL doesn't
+> have: ordito's deterministic `render()`/`settle()` engine, bound to those
+> queries. `@orditojs/core` itself remains dependency-free, always.
+
 ## Usage
 
 ```ts

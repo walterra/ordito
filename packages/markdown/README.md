@@ -2,6 +2,15 @@
 
 First-party markdown renderer for [ordito](https://github.com/walterra/ordito): `markdown()` renders a markdown source string to a `TemplateResult` — CommonMark plus the GFM extensions react-markdown wraps internally (tables, strikethrough, task lists, autolinks) — through the unified stack (`remark-parse` + `remark-gfm` → `remark-rehype` → `rehype-sanitize` → `rehype-stringify`), compiled with core's `compile()` factory.
 
+> **Dependencies.** This package is a maintainer-approved exception to
+> ordito's zero-runtime-deps rule for `@orditojs/core` (see `AGENTS.md`,
+> rule 1). The reason: a spec-compliant CommonMark + GFM parser is not worth
+> hand-rolling — the unified stack (`remark` / `rehype`) *is* that parser,
+> maintained upstream by the ecosystem that also powers react-markdown.
+> What this package adds is first-party: rendering to core `TemplateResult`s
+> through `compile()`, sanitization on by default, and the per-source cache.
+> `@orditojs/core` itself remains dependency-free, always.
+
 ```ts
 import { markdown } from "@orditojs/markdown";
 import { html, computed, signal } from "@orditojs/core";
