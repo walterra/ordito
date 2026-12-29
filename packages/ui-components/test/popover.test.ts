@@ -82,6 +82,60 @@ test("popover anchor mode: dismissal is off by default (back-compat)", (t) => {
 // trigger mode (#99)
 // ---------------------------------------------------------------------------
 
+test("popover layers the overlay wrapper above page stacking contexts (#149)", async (t) => {
+  // Anchor mode: the wrapper (the fixed stacking context) carries the kit's
+  // popover layer, so a sticky header cannot paint over an open popover.
+  const { document, host } = setup();
+  const anchor = document.createElement("div");
+  host.appendChild(anchor);
+  const pop = popover({ anchor, content: html`<span>body</span>` });
+  t.after(() => pop.dispose());
+  assert.equal(
+    (pop.element as HTMLElement).style.zIndex,
+    "var(--oc-z-popover)",
+    "anchor-mode wrapper carries the popover layer",
+  );
+
+  // Trigger mode: same layer on the portalled wrapper once open...
+  const open = signal(false);
+  const { dispose } = render(
+    (): TemplateResult =>
+      popover({
+        open,
+        onClose: () => open.set(false),
+        content: () => html`<span>help body</span>`,
+      }),
+    { container: host },
+  );
+  userEvent.click(document.querySelector(".oc-popover__trigger")!);
+  await settle();
+  const overlayEl = document.body.querySelector<HTMLElement>("[data-o-overlay]")!;
+  assert.equal(overlayEl.style.zIndex, "var(--oc-z-popover)");
+
+  // ...and the option overrides it (consumer re-layering without touching
+  // internals).
+  const custom = signal(false);
+  const custom2 = render(
+    (): TemplateResult =>
+      popover({
+        open: custom,
+        onClose: () => custom.set(false),
+        zIndex: 42,
+        content: () => html`<span>x</span>`,
+      }),
+    { container: host },
+  );
+  userEvent.click(document.querySelectorAll(".oc-popover__trigger")[1]!);
+  await settle();
+  const overlays = document.body.querySelectorAll<HTMLElement>("[data-o-overlay]");
+  // The custom popover's wrapper is the newest overlay in the body (after
+  // the anchor-mode and first trigger-mode wrappers).
+  assert.equal(overlays[overlays.length - 1]!.style.zIndex, "42");
+
+  dispose();
+  custom2.dispose();
+});
+
 test("trigger mode: renders the trigger, open signal toggles the overlay", async () => {
   const { document, host } = setup();
   const open = signal(false);

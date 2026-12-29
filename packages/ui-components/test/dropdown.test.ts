@@ -68,6 +68,9 @@ test("dropdown: trigger toggles open; menu portals with menu/menuitem roles; dis
   assert.equal(rows.length, 3);
   assert.equal(rows[2]?.getAttribute("aria-disabled"), "true");
   assert.ok(menu.classList.contains("oc-dropdown__menu"));
+  // The fixed wrapper (the stacking context) carries the dropdown layer.
+  const wrapper = document.body.querySelector<HTMLElement>("[data-o-overlay]")!;
+  assert.equal(wrapper.style.zIndex, "var(--oc-z-dropdown)");
 
   // Clicking the disabled row is inert; clicking Rename selects + closes.
   userEvent.click(rows[2]!);

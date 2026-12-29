@@ -158,6 +158,17 @@ export interface OverlayOptions {
    */
   position?: "fixed" | "absolute";
   /**
+   * CSS `z-index` applied to the overlay element (a raw number or a CSS
+   * value like `"var(--oc-z-dropdown)"`). Defaults to `1000`, putting the
+   * overlay above ordinary page content. This has to be an option because
+   * the wrapper is `position: fixed`, a stacking context even at
+   * `z-index: auto`: a layer set on the content can never out-paint a
+   * sibling stacking context (a sticky header with `z-index` would paint
+   * over the overlay), so the layer lives on the wrapper (#149). Pass a
+   * different value — or a theme custom property — to re-layer.
+   */
+  zIndex?: string | number;
+  /**
    * The measurement seam: called before every placement (initial, on
    * scroll/resize, and on every reactive dependency it reads through).
    * The default reads `getBoundingClientRect()` on the anchor and overlay
@@ -421,6 +432,10 @@ export function overlay(
   const element = doc.createElement("div");
   element.setAttribute("data-o-overlay", "");
   element.style.position = mode;
+  // Layer (#149): the fixed wrapper is a stacking context even at
+  // `z-index: auto`, so a layer on the content can never out-paint sibling
+  // stacking contexts — the wrapper gets a default layer of its own.
+  element.style.zIndex = String(options?.zIndex ?? 1000);
   const handle = portal(content, { target: element });
   target.appendChild(element);
 

@@ -207,6 +207,9 @@ export function dropdown(options: DropdownOptions): TemplateResult {
       menuOverlay = overlay(anchorTarget, menu, {
         placement,
         gap,
+        // The fixed wrapper is the stacking context: the layer lives here,
+        // not on the menu content (#149).
+        zIndex: "var(--oc-z-dropdown)",
         ...(measure !== undefined ? { measure } : {}),
       });
       // The portal moved the menu's nodes into the overlay wrapper.
