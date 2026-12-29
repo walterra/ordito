@@ -1,0 +1,16 @@
+{
+  "name": "example-million-rows",
+  "private": true,
+  "version": "0.0.0",
+  "description": "1,000,000-row data explorer example — test-only workspace deps; the demo itself ships zero runtime dependencies (browser code resolves @orditojs/core through the import map)",
+  "type": "module",
+  "scripts": {
+    "generate": "node scripts/generate-data.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@orditojs/core": "workspace:*",
+    "jsdom": "^31.3.0"
+  }
+}
