@@ -55,6 +55,7 @@
   --oc-shadow-lg: 0 10px 30px rgb(0 0 0 / 0.18);
   --oc-overlay-bg: rgb(15 23 42 / 0.5);
   --oc-z-overlay: 1000;
+  --oc-z-popover: 1005;
   --oc-z-dropdown: 1010;
 
   /* Motion */

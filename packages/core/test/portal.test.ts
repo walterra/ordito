@@ -400,6 +400,35 @@ test("overlay flips at the viewport edge using the injected rects", () => {
   result.dispose();
 });
 
+test("overlay layers the fixed wrapper via the zIndex option (#149)", (t) => {
+  const { env, rects, anchor } = injectedEnv();
+  // No layer by default: the wrapper stays at `z-index: auto` (back-compat).
+  const plain = overlay(anchor, html`<span>a</span>`, { measure: measureFrom(rects) });
+  assert.equal(style(plain.element).zIndex, "");
+
+  // A CSS value (e.g. a theme layer variable) lands on the wrapper — the
+  // fixed wrapper is itself a stacking context, so the layer has to live
+  // here for the overlay to out-paint sibling stacking contexts.
+  const layered = overlay(anchor, html`<span>b</span>`, {
+    measure: measureFrom(rects),
+    zIndex: "var(--oc-z-dropdown)",
+  });
+  assert.equal(style(layered.element).zIndex, "var(--oc-z-dropdown)");
+
+  // A raw number works too.
+  const numeric = overlay(anchor, html`<span>c</span>`, {
+    measure: measureFrom(rects),
+    zIndex: 1005,
+  });
+  assert.equal(style(numeric.element).zIndex, "1005");
+
+  t.after(() => {
+    plain.dispose();
+    layered.dispose();
+    numeric.dispose();
+  });
+});
+
 test("overlay repositions on scroll and resize, and stops after dispose", () => {
   const { env, rects, anchor } = injectedEnv();
   const result = overlay(anchor, html`<div>tip</div>`, {

@@ -105,6 +105,16 @@ interface PopoverGeometryOptions {
   padding?: number;
   /** The measurement seam forwarded to core's `overlay()`. */
   measure?: OverlayOptions["measure"];
+  /**
+   * CSS `z-index` for the overlay wrapper (core's `overlay()` `zIndex`
+   * option). Defaults to `"var(--oc-z-popover)"` — the kit's popover layer,
+   * between `--oc-z-overlay` (modal) and `--oc-z-dropdown` — so a popover
+   * composes above ordinary page content including sticky headers and
+   * transformed cards (#149). Override to re-layer; the fixed wrapper is a
+   * stacking context, so the layer has to live on the wrapper, not on the
+   * `.oc-popover` content.
+   */
+  zIndex?: OverlayOptions["zIndex"];
 }
 
 /**
@@ -167,12 +177,13 @@ export type PopoverOptions = PopoverAnchorOptions | PopoverTriggerOptions;
 
 /** Anchor mode: position `content` against `anchor` and hand back the handle. */
 function popoverAnchored(options: PopoverAnchorOptions): OverlayResult {
-  const { anchor, content, placement, gap = 4, padding = 8, class: extra, measure } = options;
+  const { anchor, content, placement, gap = 4, padding = 8, class: extra, measure, zIndex = "var(--oc-z-popover)" } = options;
   const className = cls(cx("oc-popover", extra));
   const wrapped: TemplateResult = html`<div class="${className}">${content}</div>`;
   return overlay(anchor, wrapped, {
     gap,
     padding,
+    zIndex,
     ...(placement !== undefined ? { placement } : {}),
     ...(measure !== undefined ? { measure } : {}),
     ...(options.dismissOnOutsideClick !== undefined
@@ -200,6 +211,7 @@ function popoverTriggered(options: PopoverTriggerOptions): TemplateResult {
     class: extra,
     triggerClass,
     measure,
+    zIndex = "var(--oc-z-popover)",
     dismissOnOutsideClick = true,
     dismissOnEscape = true,
     stopEscape,
@@ -262,6 +274,7 @@ function popoverTriggered(options: PopoverTriggerOptions): TemplateResult {
       const handle = overlay(anchorEl, wrapped, {
         gap,
         padding,
+        zIndex,
         ...(placement !== undefined ? { placement } : {}),
         ...(measure !== undefined ? { measure } : {}),
         dismissOnOutsideClick,
