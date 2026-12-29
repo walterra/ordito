@@ -35,14 +35,16 @@ if (stamped === undefined) {
       "runtime. Signals and effects only interact within one module " +
       "instance — companions (ui-components, markdown, icons, arrow, " +
       "testing) registered on a second copy will not retrigger your " +
-      "signals, silently. Dedupe to a single version with your package " +
-      "manager's override mechanism, e.g. for pnpm:\n" +
+      "signals, silently. Dedupe to a single version. For package-managed " +
+      "apps, e.g. pnpm:\n" +
       "\n" +
       "  # pnpm-workspace.yaml\n" +
       "  overrides:\n" +
       "    '@orditojs/core': '<the version your app pins>'\n" +
       "\n" +
-      "then reinstall. See the 'Single core instance' section of the " +
+      "then reinstall. For no-build / CDN pages, pin every @orditojs/* " +
+      "specifier to one core version with an import map (and a ?deps= pin " +
+      "on companions) — see the 'Single core instance' section of the " +
       "README.",
   );
 }
