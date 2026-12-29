@@ -1,10 +1,11 @@
 # ordito — NYC taxi crossfilter dashboard
 
 The flagship demo for [ordito](../../README.md): an interactive
-**crossfilter dashboard** over 200,000 synthetic NYC yellow-taxi trips, with
-**zero third-party dependencies**. No bundler, no chart library, no vDOM —
-just the workspace's own `@orditojs/core` and `@orditojs/charts`, plain ES
-modules, and hand-rolled SVG rendering.
+**crossfilter dashboard** over 200,000 **real** NYC yellow-taxi trips
+(NYC TLC October 2026 trip records — see `data/README.md` for the full
+provenance), with **zero third-party dependencies**. No bundler, no chart
+library, no vDOM — just the workspace's own `@orditojs/core` and
+`@orditojs/charts`, plain ES modules, and hand-rolled SVG rendering.
 
 ## What it proves
 
@@ -30,9 +31,19 @@ modules, and hand-rolled SVG rendering.
 
 ```sh
 pnpm install                     # repo root — test-only devDeps live here
-node scripts/generate-data.ts   # deterministic 200k trips → data/trips.bin (~7.6 MiB)
+node scripts/build-real-data.ts  # REAL TLC Oct-2026 trips → data/trips.bin (~9.2 MiB)
 node server.mjs                 # → http://localhost:4173  (PORT=… to override)
 ```
+
+`trips.bin` is committed, so a clean clone only needs `pnpm install` and the
+server — but the builder is re-runnable and **deterministic**: same pinned
+TLC sources (sha256-verified, DuckDB extraction) → byte-identical buffer.
+It caches the pinned downloads in `data/.cache/` (gitignored) and needs the
+DuckDB CLI (`~/.duckdb/cli/latest/duckdb` or `$DUCKDB_BIN`).
+
+`scripts/generate-data.ts` (the old mulberry32 synthetic generator) stays in
+the repo **for the test suite only** — `test/filters.test.mjs` uses it as a
+deterministic fixture; the demo itself runs on real data.
 
 Tests (from the repo root; `examples/dashboard` is a workspace package so
 `@orditojs/core`, `@orditojs/charts` and `jsdom` resolve):
@@ -43,37 +54,37 @@ node --test examples/dashboard/test/*.test.mjs
 
 ## The dataset
 
-`scripts/generate-data.ts` — mulberry32 PRNG, **seed 42**, fully deterministic
-(two runs are byte-identical). ~200,000 trips over 30 days
-(2026-11-01 → 11-30), encoded with core's own `encodeTable()`
-(float32 metrics) into ordito's versioned IPC format.
+**Real NYC TLC yellow-taxi trip records, October 2026** — 4.37 M published
+rows filtered down to a deterministic 200,000-row sample, encoded with
+core's own `encodeTable()` (float32 metrics) into ordito's versioned IPC
+format. Full funnel counts, the exact column mapping rules, source URLs +
+sha256s and the TLC/City-of-New-York attribution live in
+[`data/README.md`](data/README.md). Short version:
 
-Columns: `ts` (epoch seconds), `day`, `hour`, `weekday`, `borough`
-(Manhattan/Brooklyn/Queens/Bronx/JFK/LGA), `passengers`, `payment`
-(Card/Cash/Split/Other), `distance` km, `duration` min, `fare` USD,
-`lat`/`lon` pickup coordinates (degrees, float32) drawn from
-hand-picked per-borough zone centroids with seeded Gaussian jitter.
+Columns: `ts` (epoch seconds of the pickup's New York **wall time**, so the
+app's UTC rendering shows the rider's local clock), `day` (0–30 since
+2026-10-01), `hour`, `weekday`, `borough` (Manhattan/Brooklyn/Queens/Bronx/
+JFK/LGA — the two airport zones matched by name), `passengers` (the real
+`passenger_count`; NULL/0 = TLC's "not reported", honestly kept), `payment`
+(TLC code → Card/Cash/Other; "Split" has no members), `distance` km, `duration` min,
+`fare` = `total_amount` (what the rider paid), `lat`/`lon` = the **pickup
+zone's centroid** (derived from TLC's official zone polygons —
+`data/zone-centroids.json`; representative points, not trip locations, and
+no invented jitter).
 
-The correlations are the point — cross-filtering *reveals structure*:
+The structure is real and cross-filtering reveals it:
 
-- **Rush-hour demand** — weekday trips concentrate in 07–09 and 16–19
-  (weekends shift to midday + late-night nightlife), so the hour histogram
-  shows the twin peaks.
-- **Congestion** — rush hour drops average speed to ~0.55×, so rush-hour rows
-  have longer durations and (via the time-based meter component) higher fares
-  for the same distance. Filter to a rush hour and watch mean duration climb.
-- **Airports** — JFK/LGA boroughs (~12% of trips) have much longer distances,
-  +$6/+$2.50 surcharges, highway speeds, more passengers, and card-heavy
-  payment. Filter borough → JFK and mean fare jumps.
-- **Fare model** — `$2.50 + $2.60/km + $0.35/min` + surcharges: fare, distance
-  and duration correlate but stay independently filterable.
-- **Pickup geography** — each borough's pickups cluster around 3–5 zone
-  centroids (Midtown/UES/Downtown in Manhattan; Downtown Brooklyn +
-  Williamsburg; JFK/LGA-adjacent + residential in Queens; Yanks + Grand
-  Concourse + South Bronx), with rush-hour demand shifting Manhattan toward
-  Midtown/Downtown and weekend nights toward Williamsburg/Astoria. Airport
-  pickups hug the JFK/LGA field coordinates. Brush a rectangle on the map to
-  cross-filter by lat/lon box.
+- **Rush-hour demand** — the hour histogram carries the actual weekday
+  morning/evening peaks and the weekend shift; the weekday × hour heatmap
+  shows the real Friday/Saturday night texture.
+- **Airports** — JFK/LGA pickups (~6% of the sample) are their own borough
+  slots: filter borough → JFK and watch the fare and distance means jump.
+- **Honest tails** — the fare histogram (p98 ceiling) keeps the real
+  long-tail distribution: median ~$25 with disputes-free capped outliers,
+  not a fitted log-normal.
+- **Pickup geography** — density blobs are real zone shapes (centroids of
+  the official TLC zone polygons), Manhattan-dominant as the file is;
+  brush a rectangle on the map to cross-filter by lat/lon box.
 
 ## Charts & filters
 
@@ -81,7 +92,8 @@ Six SVG charts (hand-rolled rects, fixed scale from the full dataset; the
 brush gesture, band hit-tests and the crossfilter itself come from
 `@orditojs/charts`):
 **fare histogram** (36 bins, p98 ceiling), **pickup hour of day**, **borough
-bars**, **weekday × hour heatmap**, **passengers** (one bin per rider count)
+bars**, **weekday × hour heatmap**, **passengers** (one bin per reported rider count,
+bin 0 = "not reported")
 and **distance** (30 bins over km, p98 ceiling) — plus a hand-drawn
 **pickup map** (SVG borough outlines + 40×40 lon/lat grid density) that
 cross-filters on a brushed lat/lon bounding box. Every dynamic readout (the
