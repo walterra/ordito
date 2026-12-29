@@ -1,0 +1,278 @@
+{
+  "framework": "ordito @orditojs/core (workspace build)",
+  "date": "2026-12-29T04:11:33.778Z",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "forcedGcAvailable": true,
+  "measurementWindow": "performance.now() around action + scheduler microtask flush + forced layout (document.body.offsetHeight); excludes paint",
+  "protocol": "per-iteration unmeasured setup; official warmup counts; median + min of samples; tbody row count before→after recorded per scenario",
+  "machineContext": {
+    "os": "Linux 5.15.0-208-generic x86_64 (Ubuntu 22.04.5 LTS container)",
+    "cpu": "AMD Ryzen Embedded V1500B, 2 cores visible",
+    "memory": "7.8 GiB (shared machine, other tenants active)",
+    "node": "v26.15.1",
+    "browser": "HeadlessChrome/159.0.0.0 (Chrome for Testing, ~/.agent-browser)"
+  },
+  "provenance": [
+    "Scenarios 01-10, 12, 13: measured via bench/cdp-bench.mjs (headless Chrome driven over CDP, --js-flags=--expose-gc so forced GC ran between samples), fresh page per batch, official per-scenario warmup counts.",
+    "Scenario 11 (create 100k): the CDP driver's renderer died mid-scenario twice on this shared 2-core box, so it was measured through an agent-browser-driven headless Chrome tab instead (same page, same binary, no --expose-gc, 1 warmup + 1 run). Its record is the D-shaped entry below; forcedGcAvailable for it is false and it is a single sample — prefer treating it as an order-of-magnitude figure.",
+    "Numbers are self-measured ordito numbers on this machine only. They are NOT js-framework-benchmark results and are not comparable to published jfb numbers (paint is not measured; measurement windows differ)."
+  ],
+  "results": [
+    {
+      "id": "01_run1k",
+      "label": "01 · create rows (1,000)",
+      "official": "01_run1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        257.3,
+        258.6,
+        252,
+        231.4,
+        270.7
+      ],
+      "medianMs": 257.3,
+      "minMs": 231.4,
+      "rows": {
+        "before": 0,
+        "after": 1000
+      }
+    },
+    {
+      "id": "02_replace1k",
+      "label": "02 · replace all rows (1,000)",
+      "official": "02_replace1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        284.4,
+        271.6,
+        250.9,
+        239.8,
+        282.1
+      ],
+      "medianMs": 271.6,
+      "minMs": 239.8,
+      "rows": {
+        "before": 1000,
+        "after": 1000
+      }
+    },
+    {
+      "id": "03_update10th1k",
+      "label": "03 · partial update (every 10th of 1,000)",
+      "official": "03_update10th1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        18,
+        16.8,
+        16.6,
+        18.4,
+        19.2
+      ],
+      "medianMs": 18,
+      "minMs": 16.6,
+      "rows": {
+        "before": 1000,
+        "after": 1000
+      }
+    },
+    {
+      "id": "04_select1k",
+      "label": "04 · select row (of 1,000)",
+      "official": "04_select1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        52,
+        57.2,
+        57.7,
+        61.7,
+        64.4
+      ],
+      "medianMs": 57.7,
+      "minMs": 52,
+      "rows": {
+        "before": 1000,
+        "after": 1000
+      }
+    },
+    {
+      "id": "05_swap1k",
+      "label": "05 · swap rows (2 of 1,000)",
+      "official": "05_swap1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        263.6,
+        176,
+        178.8,
+        168.1,
+        172.6
+      ],
+      "medianMs": 176,
+      "minMs": 168.1,
+      "rows": {
+        "before": 1000,
+        "after": 1000
+      }
+    },
+    {
+      "id": "06_remove-one-1k",
+      "label": "06 · remove row (1 of 1,000)",
+      "official": "06_remove-one-1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        186.7,
+        191,
+        184.8,
+        197.7,
+        170.8
+      ],
+      "medianMs": 186.7,
+      "minMs": 170.8,
+      "rows": {
+        "before": 1000,
+        "after": 999
+      }
+    },
+    {
+      "id": "07_create10k",
+      "label": "07 · create rows (10,000)",
+      "official": "07_create10k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        2603.4,
+        2524.7,
+        2675.3,
+        2718,
+        2601.4
+      ],
+      "medianMs": 2603.4,
+      "minMs": 2524.7,
+      "rows": {
+        "before": 0,
+        "after": 10000
+      }
+    },
+    {
+      "id": "08_append1k",
+      "label": "08 · append 1,000 to 1,000",
+      "official": "08_append1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        435.1,
+        418.5,
+        420.9,
+        460,
+        407.5
+      ],
+      "medianMs": 420.9,
+      "minMs": 407.5,
+      "rows": {
+        "before": 1000,
+        "after": 2000
+      }
+    },
+    {
+      "id": "09_clear1k",
+      "label": "09 · clear rows (1,000)",
+      "official": "09_clear1k",
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        24.8,
+        29.8,
+        28,
+        26.5,
+        28.5
+      ],
+      "medianMs": 28,
+      "minMs": 24.8,
+      "rows": {
+        "before": 1000,
+        "after": 0
+      }
+    },
+    {
+      "id": "10_update-all-1k",
+      "label": "10 · update ALL rows (1,000)",
+      "official": null,
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        52.3,
+        47.9,
+        46.9,
+        114.3,
+        55.2
+      ],
+      "medianMs": 52.3,
+      "minMs": 46.9,
+      "rows": {
+        "before": 1000,
+        "after": 1000
+      }
+    },
+    {
+      "id": "11_create100k",
+      "label": "11 · create rows (100,000)",
+      "official": null,
+      "warmup": 1,
+      "runs": 1,
+      "samples": [
+        64782.8
+      ],
+      "medianMs": 64782.8,
+      "minMs": 64782.8,
+      "rows": {
+        "before": 0,
+        "after": 100000
+      }
+    },
+    {
+      "id": "12_toggletags1k",
+      "label": "12 · toggle tags (1,000 rows)",
+      "official": null,
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        57.1,
+        54.8,
+        72.4,
+        60.6,
+        53.3
+      ],
+      "medianMs": 57.1,
+      "minMs": 53.3,
+      "rows": {
+        "before": 1000,
+        "after": 1000
+      }
+    },
+    {
+      "id": "13_removeevery2_1k",
+      "label": "13 · remove every 2nd row (1,000 → 500)",
+      "official": null,
+      "warmup": 5,
+      "runs": 5,
+      "samples": [
+        106.1,
+        119.2,
+        101.2,
+        116.6,
+        102
+      ],
+      "medianMs": 106.1,
+      "minMs": 101.2,
+      "rows": {
+        "before": 1000,
+        "after": 500
+      }
+    }
+  ]
+}
