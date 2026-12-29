@@ -154,7 +154,7 @@ The wrapper renders label + two-way-bound control + the field's **ranked error
 channel** (`fields.<name>.error` — client beats async beats server; each resolved
 channel clears), an `aria-invalid`/`aria-describedby` pair, and a dirty indicator that
 toggles with the field's dirty state. `type` accepts `"text" | "email" | "password" |
-"number" | "tel" | "url" | "textarea"`.
+"number" | "tel" | "url" | "textarea" | "checkbox"`.
 
 Two escape hatches reach the rendered control directly — no DOM queries, no
 `querySelector('.oc-field__input').focus()`:
@@ -176,12 +176,42 @@ field({
   runtime never reads unknown keys). Each key lands as an HTML **attribute**, not an IDL
   property, so `[disabled]`/`[readonly]` CSS selectors keep matching, SSR/`outerHTML`
   serialization shows what the DOM reports, and booleans use presence semantics
-  (`false`/omitted = absent; `maxlength: 0` is kept, it is meaningful).
+  (`false`/omitted = absent; `maxlength: 0` is kept, it is meaningful). On a
+  `"checkbox"` the forwarded subset is `name`, `autocomplete`, `autofocus`, `disabled`,
+  `readonly` — `maxlength`, `min`, `max` and `placeholder` are text-input-only and stay
+  absent.
 - **`ref`** is called once with the control element on a microtask after the field is
   constructed — by then a synchronously mounted template has the element in the
   document, so `el.focus()` works directly. On dispose it is called once with `null`
   (or never, if the field was disposed before the callback fired). It is the hook for
   anything attributes can't express: focus, scroll, measuring.
+
+#### `type: "checkbox"` — the boolean field
+
+The boolean member of the set, for a `boolean()` schema field ("Remember me"):
+
+```ts
+import { boolean, createForm, object, string } from "@orditojs/core";
+import { field } from "@orditojs/ui-components";
+
+const form = createForm(object({ email: string(), remember: boolean() }), { url: "/api/login" });
+
+field({ form, name: "remember", label: "Remember me", type: "checkbox" });
+```
+
+It carries every guarantee the typed inputs do — the label **wraps** the control, the
+wrapper is `oc-field` + `oc-field--checkbox`, `oc-field--dirty` tracks the checked
+state (checking is an edit; unchecking is an edit back), and the ranked error channel +
+`aria-invalid`/`aria-describedby` wire to the checkbox itself. The wire differs where a
+checkbox is a different animal: the two-way binding is `checked` ⇄ the field's
+**boolean** value (not the stringified text `value`), DOM → form rides a `change`
+listener, and form-side flows (reset, `setValues`, server corrections) move the
+`checked` property through a mirroring effect owned by the field's own scope.
+
+An untouched boolean field holds `undefined` and renders unchecked; after any
+interaction the value is always a real boolean (`false` included). A required
+`boolean()` schema only flags that `undefined` on the full parse (`validateAll`) — the
+same presence rule every scalar field follows; a cleared field carries no error.
 
 ### `navbar({ brand?, items?, class? })`
 

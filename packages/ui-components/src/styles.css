@@ -457,6 +457,24 @@
   color: var(--oc-color-warning);
 }
 
+/* The checkbox (field type "checkbox") keeps its native control box:
+   the generic input chrome (padding, border, background) is reset, and
+   the label becomes the clickable row around it. */
+.oc-field--checkbox .oc-field__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--oc-space-2);
+  cursor: pointer;
+}
+
+.oc-field--checkbox .oc-field__input[type="checkbox"] {
+  width: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  accent-color: var(--oc-color-primary);
+}
+
 /* --- navbar --------------------------------------------------------------- */
 
 .oc-navbar {

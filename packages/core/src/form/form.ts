@@ -86,8 +86,12 @@ export interface ObjectItemApi<T> {
 }
 
 /** Item handle type: scalar leaves expose `value`; structured items expose `fields`. */
+// Tuple-wrapped conditionals suppress distribution over unions: a bare
+// `I extends object` would split `boolean` (= `true | false`) into two
+// member APIs, and the union's `value.set` intersection takes neither —
+// making `array(boolean())` items unwritable (issue #124).
 export type ArrayItemApi<I> =
-  I extends object ? ObjectItemApi<I> : ScalarItemApi<Exclude<I, undefined>>;
+  [I] extends [object] ? ObjectItemApi<I> : ScalarItemApi<Exclude<I, undefined>>;
 
 /**
  * The observable surface of an array-valued field (`tags: array(string())`,
@@ -146,10 +150,15 @@ export interface ObjectFieldApi<T> {
 }
 
 /** Maps a field's value type to the API it exposes: scalar, array, or nested object. */
+// Tuple-wrapped conditionals suppress distribution over unions: a bare
+// `T extends object` would split `boolean` (= `true | false`) into
+// `FieldApi<false> | FieldApi<true>`, whose `value.set` intersection takes
+// neither boolean — a `boolean()` schema field's value would be
+// untypewritable (issue #124). Non-union value types behave identically.
 export type FieldApiFor<T> =
-  T extends ReadonlyArray<infer I>
+  [T] extends [ReadonlyArray<infer I>]
     ? ArrayFieldApi<I>
-    : T extends object
+    : [T] extends [object]
       ? ObjectFieldApi<T>
       : FieldApi<Exclude<T, undefined>>;
 
