@@ -18,9 +18,16 @@
  *
  * html`<form onsubmit=${...}>
  *   ${field({ form, name: "email", label: "Email", type: "email" })}
+ *   ${field({ form, name: "remember", label: "Remember me", type: "checkbox" })}
  *   <button type="submit">Sign up</button>
  * </form>`;
  * ```
+ *
+ * `type: "checkbox"` is the boolean member of the set (schema side:
+ * `boolean()`): the label wraps the control, the two-way wire is `checked`
+ * ⇄ the field's boolean value (an untouched field renders unchecked and
+ * writes real booleans once touched), and the dirty/ranked-error/aria
+ * guarantees are identical — see {@link FieldType}.
  *
  * ## Forwarding control attributes and reaching the control
  *
@@ -43,11 +50,23 @@
  * });
  * ```
  */
-import { computed, html, type FormApi, type TemplateResult } from "@orditojs/core";
+import {
+  computed,
+  effect,
+  effectScope,
+  html,
+  type FormApi,
+  type TemplateResult,
+} from "@orditojs/core";
 import { cls, cx } from "./classes.ts";
 
-/** Input controls `field()` can render. */
-export type FieldType = "text" | "email" | "password" | "number" | "tel" | "url" | "textarea";
+/**
+ * Input controls `field()` can render. `"checkbox"` binds a BOOLEAN form
+ * field (`boolean()` in the schema): the label wraps the control and the
+ * binding is `checked` ⇄ the field's value, not the text `value` wire —
+ * see {@link field} for the guarantees it carries.
+ */
+export type FieldType = "text" | "email" | "password" | "number" | "tel" | "url" | "textarea" | "checkbox";
 
 /**
  * Per-control attributes `field()` forwards onto the rendered control via
@@ -90,9 +109,9 @@ export interface FieldOptions<T, K extends keyof T> {
   name: K;
   /** The visible label. */
   label: string;
-  /** Control type. `"textarea"` renders a `<textarea>`. Defaults to `"text"`. */
+  /** Control type. `"textarea"` renders a `<textarea>`; `"checkbox"` binds a boolean field. Defaults to `"text"`. */
   type?: FieldType;
-  /** Placeholder forwarded to the control. */
+  /** Placeholder forwarded to the control (typed inputs only — never a checkbox). */
   placeholder?: string;
   /** Extra classes appended after the semantic ones. */
   class?: string;
@@ -144,6 +163,140 @@ function controlBinding(leaf: {
   });
 }
 
+/** Boolean attrs go by presence (the runtime strips falsy values). */
+function presenceAttr(v: boolean | undefined): string | undefined {
+  return v ? "true" : undefined;
+}
+
+/** The internal leaf shape the checkbox builder wires to. */
+interface CheckboxLeaf {
+  value: { (): unknown; peek(): unknown; set(value: unknown): void };
+  error: { (): string | undefined };
+  dirty: { (): boolean };
+}
+
+/**
+ * The `type: "checkbox"` control: the boolean counterpart of the typed
+ * input (issue #124).
+ *
+ * Same guarantees as every `field()` control — the label WRAPS the control,
+ * `oc-field--dirty` tracks the field's dirty state (a check is an edit, an
+ * uncheck is an edit back), the ranked error channel and the
+ * `aria-invalid`/`aria-describedby` pair are wired to the checkbox itself.
+ * The wire differs where a checkbox is a different animal:
+ *
+ * - the binding is `checked` ⇄ the field's value (a boolean), not the
+ *   stringified `value` attribute of a text input;
+ * - DOM → form rides a `change` listener (checkbox semantics) that writes
+ *   `el.checked` straight back;
+ * - form → DOM is one effect mirroring the value into the `checked`
+ *   property (form-side flows — reset, `setValues`, server corrections —
+ *   move the control, exactly like typing does for a text field).
+ *
+ * An untouched boolean field holds `undefined` and renders unchecked; once
+ * the user interacts, the value is always a real boolean (`false` included).
+ * A REQUIRED `boolean()` schema only complains about that `undefined` on
+ * the full parse (`validateAll`) — the same presence rule every scalar
+ * field follows; a cleared field carries no error.
+ */
+function checkboxField(
+  leaf: CheckboxLeaf,
+  options: {
+    label: string;
+    class?: string | undefined;
+    control: FieldControlAttributes;
+    ref?: ((el: HTMLInputElement | HTMLTextAreaElement | null) => void) | undefined;
+  },
+): TemplateResult {
+  const { label, class: extra, control, ref } = options;
+  // The effect and the ref callback both outlive the template build, so the
+  // whole field owns a scope: disposing the returned template stops the
+  // mirroring effect too (the typed inputs' bindings live inside the html
+  // runtime's own scopes; a checkbox needs one of its own).
+  const scope = effectScope();
+  try {
+    return scope.run(() => {
+      const id = `oc-field-${(fieldSeq += 1)}`;
+      const errorId = `${id}-error`;
+      // Only these keys are ever read off `control` — the component-owned
+      // attribute set stays unforgeable at runtime, like the typed path.
+      const wrapperClass = computed(() =>
+        cls(cx("oc-field", "oc-field--checkbox", leaf.dirty() ? "oc-field--dirty" : "", extra)),
+      );
+      const errorText = computed(() => leaf.error() ?? "");
+      const invalid = computed(() => (leaf.error() === undefined ? undefined : "true"));
+      const dirtyHidden = computed(() => (leaf.dirty() ? undefined : "true"));
+
+      // The initial state is STATIC markup (SSR/`outerHTML`-safe): the
+      // attribute reflects the value at build time, and the effect below
+      // keeps the live property in sync from then on.
+      let box: HTMLInputElement | null = null;
+      const controlTemplate = html`<input
+        class="oc-field__input"
+        id="${id}"
+        type="checkbox"
+        aria-invalid="${invalid}"
+        aria-describedby="${errorId}"
+        name="${control.name ?? undefined}"
+        autocomplete="${control.autocomplete ?? undefined}"
+        autofocus="${presenceAttr(control.autofocus)}"
+        disabled="${presenceAttr(control.disabled)}"
+        readonly="${presenceAttr(control.readonly)}"
+        checked="${leaf.value.peek() === true ? "true" : undefined}"
+        onchange="${(): void => {
+          if (box !== null) leaf.value.set(box.checked);
+        }}"
+      />`;
+      // The control template's fragment holds exactly the control, and
+      // interpolating it into the wrapper MOVES (never clones) the node —
+      // this reference is the mounted element.
+      box = controlTemplate.fragment.firstElementChild as HTMLInputElement;
+
+      // Form → DOM: mirror the field's value into `checked`. One effect,
+      // owned by this field's scope; `undefined` (untouched) renders
+      // unchecked, `false` and `true` are the two checked states.
+      effect(() => {
+        if (box !== null) box.checked = leaf.value() === true;
+      });
+
+      const result = html`<div class="${wrapperClass}">
+        <label class="oc-field__label">
+          ${controlTemplate}
+          ${label}
+        </label>
+        <span class="oc-field__dirty" aria-hidden="true" hidden="${dirtyHidden}">edited</span>
+        <span class="oc-field__error" id="${errorId}" role="alert">${errorText}</span>
+      </div>`;
+
+      const deliver = ref !== undefined && box !== null;
+      let disposed = false;
+      let delivered = false;
+      if (deliver) {
+        // Same ref lifecycle as the typed path: microtask after construction,
+        // `null` on dispose, cancelled if disposed before the callback fires.
+        queueMicrotask(() => {
+          if (disposed) return;
+          delivered = true;
+          ref?.(box);
+        });
+      }
+      return {
+        fragment: result.fragment,
+        dispose: (): void => {
+          if (disposed) return;
+          disposed = true;
+          if (delivered) ref?.(null);
+          scope.dispose();
+          result.dispose();
+        },
+      };
+    });
+  } catch (error) {
+    scope.dispose();
+    throw error;
+  }
+}
+
 /**
  * A reactive form field. See the module docs for the usage snippet.
  */
@@ -173,11 +326,23 @@ export function field<T extends Record<string, unknown>, K extends keyof T>(
     );
   }
   const leaf = api as {
-    value: { (): unknown; peek(): unknown; set(value: string): void };
+    value: { (): unknown; peek(): unknown; set(value: unknown): void };
     error: { (): string | undefined };
     dirty: { (): boolean };
     touched: { (): boolean };
   };
+
+  // The checkbox carries the same guarantees as the typed inputs, but its
+  // wire is `checked` (a boolean property + `change`), which the runtime's
+  // `value` two-way binding cannot express — it gets its own builder.
+  if (type === "checkbox") {
+    return checkboxField(leaf, {
+      label,
+      class: extra,
+      control,
+      ref: ref as ((el: HTMLInputElement | HTMLTextAreaElement | null) => void) | undefined,
+    });
+  }
 
   const id = `oc-field-${(fieldSeq += 1)}`;
   const errorId = `${id}-error`;
