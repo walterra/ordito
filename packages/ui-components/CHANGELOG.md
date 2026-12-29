@@ -1,5 +1,11 @@
 # @orditojs/ui-components
 
+## 0.4.0
+
+### Minor Changes
+
+- [#144](https://github.com/walterra/ordito/pull/144) [`bc512dc`](https://github.com/walterra/ordito/commit/bc512dc795e90680dad6e6db748b2ec873f58cf8) - feat(ui-components): `field()` gains a `checkbox` field type — a boolean control two-way bound to a `createForm` field declared with `boolean()` (label wraps the control; `checked` ⇄ the field value; dirty, ranked error channel and aria wiring as every other type). Closes #124.
+
 ## 0.3.0
 
 ### Minor Changes

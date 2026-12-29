@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.11.2
+
+### Patch Changes
+
+- [#144](https://github.com/walterra/ordito/pull/144) [`bc512dc`](https://github.com/walterra/ordito/commit/bc512dc795e90680dad6e6db748b2ec873f58cf8) - fix(core): `FieldApiFor`/`ArrayItemApi` no longer distribute over unions — a `boolean()` schema field (`FieldApiFor<boolean>`) used to resolve to `FieldApi<false> | FieldApi<true>`, whose intersected `value.set` took neither boolean, so boolean fields were untypewritable. The conditionals are tuple-wrapped; non-union value types are unaffected. Fixes the type half of #124.
+
+- [#148](https://github.com/walterra/ordito/pull/148) [`0f11701`](https://github.com/walterra/ordito/commit/0f11701303f0485d73f79c019c1c3197d964f7f4) - docs: dual-instance guard now also suggests the import-map dedupe recipe
+
+  The "More than one copy of @orditojs/core" console warning pointed only at the
+  pnpm overrides mechanism. No-build/CDN pages have no package manager, so the
+  warning (and the README's "Single core instance" section) now also cover the
+  import-map recipe: pin every `@orditojs/*` specifier to one core version, with
+  a `?deps=` pin on companions so their internal core import resolves to the same
+  build. Detection behavior is unchanged — warn-once, no enforcement.
+
+- [#145](https://github.com/walterra/ordito/pull/145) [`e6c52fb`](https://github.com/walterra/ordito/commit/e6c52fbb5d35c24d9c54d3ee06acf2d26c101ec5) - fix(core): text slots re-bind when a reactive value switches between a single template and a list (#131)
+
+  A text-slot binding classified its child kind ONCE, from the first
+  evaluation of the interpolated signal/computed: a value that peeked as an
+  array became a list binding whose updates ignored any later non-array
+  value, and a value that peeked as anything else became a text binding that
+  stringified a TemplateResult to "[object Object]". A computed switching
+  between a single TemplateResult and a TemplateResult[] (both directions)
+  therefore rendered the wrong kind — "[object Object]" or a frozen list —
+  after the switch.
+
+  Text slots now re-bind on a kind change, in both directions: single text,
+  a bare TemplateResult, and lists re-enter with proper teardown (leaving a
+  list disposes its item templates; re-entering a list resumes the
+  identity-based node reuse). The stable-kind path keeps its semantics — a
+  computed of strings is still a text effect and a signal of an array is
+  still a list — and the switching bookkeeping only runs when a reactive
+  slot actually notifies, never on the unchanging skeleton build. The
+  compiled factories in `compile()` mirror the runtime and got the same fix.
+
+- [#141](https://github.com/walterra/ordito/pull/141) [`fdd5193`](https://github.com/walterra/ordito/commit/fdd5193c3ceef44f14dc04c2d55ac2dfada00669) - feat(core): `Resource.fetching` — a reactive inflight flag for any fetch (#122)
+
+  `ResourceState` carried status/data/error/updatedAt but no fetching flag, so
+  a background revalidation over fresh data committed no observable state change
+  and consumers could not tell idle from revalidating (react-query's
+  `isFetching`). Each cache entry now carries a dedicated kernel signal that
+  goes up when ANY fetch starts — initial load, swr-window revalidation, or
+  `refresh()` — and comes down when it settles, success or error.
+
+  Exposed as `Resource.fetching: { (): boolean; peek(): boolean }`: a tracked
+  read that records a dependency and wakes effects on both transitions, plus an
+  untracked peek. It is deliberately a separate read, not a `ResourceState`
+  field, so revalidating over fresh data stays observable without committing
+  state — data identity is unchanged across revalidations.
+
+  Fixes #122.
+
 ## 0.11.1
 
 ### Patch Changes
