@@ -352,23 +352,35 @@ function bindRef(
 }
 
 /**
- * Render a list of items (primitives or TemplateResults) at `marker`,
- * re-rendering the list whenever `source` changes.
+ * A list binding created by {@link createListBinding}: re-renderable
+ * (identity reuse by item) and tearable (nodes removed, owned templates
+ * disposed) so a switching slot can leave the list kind and re-enter it
+ * later (fixes #131).
+ */
+interface ListBinding {
+  /** Re-render `list` at the marker, reusing adopted nodes by item identity. */
+  render(list: readonly unknown[]): void;
+  /** Detach every item node and dispose every cached item template. */
+  teardown(): void;
+}
+
+/**
+ * Build a re-enterable list binding at `marker`. `owned` collects the item
+ * TemplateResults so they dispose with the owning template; eviction
+ * disposes them earlier, and disposal is idempotent, so a teardown after
+ * items were already owned is safe.
  *
  * Nodes are adopted once per item identity and reused across renders (a
  * template's nodes are moved out of its fragment, so re-reading the fragment
- * would find nothing). Templates for items that leave the list are disposed;
- * templates still owned at scope disposal are disposed with the owner.
+ * would find nothing). Templates for items that leave the list are disposed.
  *
  * v0.1 limitation: there is no keyed diffing and duplicate item identities
  * share one set of nodes — every change rebuilds node placement.
  */
-function bindList(
+function createListBinding(
   marker: Text,
-  items: readonly unknown[],
-  source: Reactive | null,
   owned: TemplateResult[],
-): void {
+): ListBinding {
   /** item identity -> the DOM nodes currently representing it */
   const cache = new Map<unknown, Node[]>();
   /** item order of the last render */
@@ -405,13 +417,125 @@ function bindList(
     }
   };
 
-  render(items);
-  if (source !== null) {
-    effect(() => {
-      const value = source();
-      if (Array.isArray(value)) render(value);
-    });
-  }
+  const teardown = (): void => {
+    const parent = marker.parentNode;
+    if (parent !== null) {
+      for (const item of order) {
+        for (const node of cache.get(item) ?? []) parent.removeChild(node);
+      }
+    }
+    // Dispose every cached item template: items still in the list leave it,
+    // and disposal is idempotent with the owner's cascade.
+    for (const item of cache.keys()) {
+      if (isTemplateResult(item)) item.dispose();
+    }
+    cache.clear();
+    order = [];
+  };
+
+  return { render, teardown };
+}
+
+/**
+ * Render a plain (non-reactive) array of items (primitives or
+ * TemplateResults) at `marker`, once — no source, no re-rendering.
+ */
+function bindList(
+  marker: Text,
+  items: readonly unknown[],
+  owned: TemplateResult[],
+): void {
+  createListBinding(marker, owned).render(items);
+}
+
+/**
+ * Wire one text slot whose value is reactive and whose kind may switch
+ * between a single value (text or a bare TemplateResult) and a list
+ * (TemplateResult[] or primitives) across updates (fixes #131): the slot
+ * RE-BINDS whenever the kind changes, in BOTH directions. A stable-kind
+ * slot pays nothing extra: notifications run the same work they always did
+ * (render the list / write the text), plus a couple of kind comparisons.
+ *
+ * The marker text node stays in the DOM as the re-bind anchor in every
+ * mode (an empty text node renders nothing); unlike the static
+ * TemplateResult path, which consumes its marker, this one must keep it so
+ * a single->list switch still has an insertion point.
+ */
+function bindSwitchingText(
+  marker: Text,
+  source: Reactive,
+  owned: TemplateResult[],
+): void {
+  /** Which kind of content currently occupies the slot (initially: none). */
+  let mode: "unbound" | "text" | "template" | "list" = "unbound";
+  /** The list binding, once the slot has been in list mode at least once. */
+  let list: ListBinding | null = null;
+  /** The nodes the current single TemplateResult occupies. */
+  let singleNodes: Node[] = [];
+  /** The current single TemplateResult (for the re-notify fast path). */
+  let singleTemplate: TemplateResult | null = null;
+
+  const enterText = (value: unknown): void => {
+    mode = "text";
+    marker.textContent = String(value);
+  };
+  const enterTemplate = (value: unknown): void => {
+    const template = value as TemplateResult;
+    mode = "template";
+    owned.push(template);
+    singleTemplate = template;
+    singleNodes = [...template.fragment.childNodes];
+    const parent = marker.parentNode;
+    if (parent !== null) {
+      for (const node of singleNodes) parent.insertBefore(node, marker);
+    }
+  };
+  const enterList = (value: readonly unknown[]): void => {
+    mode = "list";
+    if (list === null) list = createListBinding(marker, owned);
+    list.render(value);
+  };
+
+  const leaveTemplate = (): void => {
+    const parent = marker.parentNode;
+    if (parent !== null) {
+      for (const node of singleNodes) parent.removeChild(node);
+    }
+    singleNodes = [];
+    singleTemplate?.dispose();
+    singleTemplate = null;
+  };
+
+  effect(() => {
+    const value = source();
+    if (Array.isArray(value)) {
+      if (mode === "list") {
+        list?.render(value);
+        return;
+      }
+      if (mode === "text") marker.textContent = "";
+      else if (mode === "template") leaveTemplate();
+      enterList(value);
+      return;
+    }
+    if (isTemplateResult(value)) {
+      // Same template re-notified (e.g. an inner signal changed): the
+      // nodes are already placed; nothing to re-insert.
+      if (mode === "template" && singleTemplate === value) return;
+      if (mode === "list") list?.teardown();
+      else if (mode === "text") marker.textContent = "";
+      else if (mode === "template") leaveTemplate();
+      enterTemplate(value);
+      return;
+    }
+    if (mode === "text") {
+      marker.textContent = String(value);
+      return;
+    }
+    if (mode === "list") list?.teardown();
+    else if (mode === "template") leaveTemplate();
+    enterText(value);
+  });
 }
 
 /**
@@ -829,15 +953,11 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
   const { marker } = slot;
   const value = values[slot.index];
   if (isReactive(value)) {
-    // A reactive slot is either a list (signal/computed of an array) or a
-    // text binding; the current value decides which, once.
-    if (Array.isArray(value.peek())) {
-      bindList(marker, value.peek() as readonly unknown[], value, owned);
-    } else {
-      effect(() => {
-        marker.textContent = String(value());
-      });
-    }
+    // A reactive slot may be a text/template binding or a list, and the
+    // kind can change when the signal/computed updates (#131): bind the
+    // switching slot, which re-binds on a kind change instead of caching
+    // its classification from the first evaluation.
+    bindSwitchingText(marker, value, owned);
     return;
   }
   if (typeof value === "function") {
@@ -855,7 +975,7 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
     return;
   }
   if (Array.isArray(value)) {
-    bindList(marker, value, null, owned);
+    bindList(marker, value, owned);
     return;
   }
   marker.textContent = String(value);
