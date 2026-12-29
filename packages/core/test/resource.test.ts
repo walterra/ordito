@@ -381,6 +381,104 @@ test("invalidateResource: marks stale and revalidates in the background", async 
   invalidateResource("does-not-exist"); // no-op
 });
 
+test("resource: fetching is true while a fetch is inflight, false once it settles (#122)", async () => {
+  const d = deferred<number>();
+  const r = resource(() => d.promise, { key: "fetching-initial" });
+
+  // Before any read, no fetch is inflight.
+  assert.equal(r.fetching(), false);
+
+  const seen: Array<[string, boolean]> = [];
+  effect(() => {
+    const state = r();
+    seen.push([state.status, r.fetching()]);
+  });
+
+  // The tracked read started the initial fetch: fetching is up.
+  assert.equal(r.peek().status, "pending");
+  assert.equal(r.fetching(), true);
+
+  d.resolve(42);
+  await tick();
+  assert.equal(r.fetching(), false);
+  // The effect observed the whole arc: inflight while pending, idle once fresh.
+  assert.deepEqual(seen.at(-1), ["fresh", false]);
+  assert.ok(seen.some(([status, fetching]) => status === "pending" && fetching === true));
+});
+
+test("resource: background revalidation flips fetching without data identity churn (#122)", async () => {
+  const payload = { todos: 1 };
+  const d = deferred<typeof payload>();
+  let n = 0;
+  const r = resource(() => {
+    n += 1;
+    return n === 1 ? Promise.resolve(payload) : d.promise;
+  }, { key: "fetching-revalidate" });
+
+  r();
+  await tick();
+  assert.equal(r.fetching(), false);
+
+  // Background revalidation over fresh data: fetching goes up...
+  const pending = r.refresh();
+  assert.equal(r.fetching(), true);
+  assert.equal(r.peek().data, payload); // old data still visible
+
+  d.resolve(payload);
+  await pending;
+  // ...and comes back down once it settles over fresh data — with the data
+  // reference stable across the revalidation (no identity churn).
+  assert.equal(r.fetching(), false);
+  assert.equal(r.peek().data, payload);
+  assert.equal(r.peek().data, payload); // same object, twice
+});
+
+test("resource: fetching clears on the error path too (#122)", async () => {
+  const d = deferred<number>();
+  let n = 0;
+  const r = resource(() => {
+    n += 1;
+    return n === 1 ? Promise.resolve(1) : d.promise;
+  }, { key: "fetching-error" });
+
+  r();
+  await tick();
+  assert.equal(r.fetching(), false);
+
+  const pending = r.refresh();
+  assert.equal(r.fetching(), true);
+
+  d.reject(new Error("boom"));
+  const settled = await pending;
+  assert.equal(settled.status, "errored");
+  assert.equal(r.fetching(), false);
+});
+
+test("resource: fetching.peek() is untracked and does not trigger a fetch (#122)", async () => {
+  let calls = 0;
+  const r = resource(() => {
+    calls += 1;
+    return Promise.resolve(calls);
+  }, { key: "fetching-peek" });
+
+  let runs = 0;
+  effect(() => {
+    runs += 1;
+    r.peek();
+    r.fetching.peek();
+  });
+  await tick();
+  assert.equal(runs, 1); // peek must not subscribe
+  assert.equal(calls, 0); // and must not kick off the fetch
+
+  // An explicit refresh flips fetching both ways; the peek-only effect
+  // never re-runs (its reads record no dependency).
+  await r.refresh();
+  assert.equal(r.fetching.peek(), false);
+  assert.equal(r.peek().data, 1);
+  assert.equal(runs, 1);
+});
+
 test("clearResourceCache: drops entries; a new resource with the same key refetches", async () => {
   let calls = 0;
   const r = resource(() => {
