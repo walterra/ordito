@@ -159,12 +159,13 @@ export interface OverlayOptions {
   position?: "fixed" | "absolute";
   /**
    * CSS `z-index` applied to the overlay element (a raw number or a CSS
-   * value like `"var(--oc-z-dropdown)"`). Defaults to unset (`auto`) — but
-   * note the wrapper is `position: fixed`, which is a stacking context even
-   * at `z-index: auto`, so overlay content can never out-paint a sibling
-   * stacking context from inside (a sticky header with `z-index` will paint
-   * over it). Set this (e.g. to a theme layer variable) so anchored
-   * overlays compose above ordinary page content (#149).
+   * value like `"var(--oc-z-dropdown)"`). Defaults to `1000`, putting the
+   * overlay above ordinary page content. This has to be an option because
+   * the wrapper is `position: fixed`, a stacking context even at
+   * `z-index: auto`: a layer set on the content can never out-paint a
+   * sibling stacking context (a sticky header with `z-index` would paint
+   * over the overlay), so the layer lives on the wrapper (#149). Pass a
+   * different value — or a theme custom property — to re-layer.
    */
   zIndex?: string | number;
   /**
@@ -431,9 +432,10 @@ export function overlay(
   const element = doc.createElement("div");
   element.setAttribute("data-o-overlay", "");
   element.style.position = mode;
-  // Layer opt-in (#149): the fixed wrapper is a stacking context even at
-  // `z-index: auto`, so consumers need a layer here, not on the content.
-  if (options?.zIndex !== undefined) element.style.zIndex = String(options.zIndex);
+  // Layer (#149): the fixed wrapper is a stacking context even at
+  // `z-index: auto`, so a layer on the content can never out-paint sibling
+  // stacking contexts — the wrapper gets a default layer of its own.
+  element.style.zIndex = String(options?.zIndex ?? 1000);
   const handle = portal(content, { target: element });
   target.appendChild(element);
 

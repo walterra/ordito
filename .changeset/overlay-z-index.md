@@ -3,4 +3,4 @@
 "@orditojs/ui-components": patch
 ---
 
-fix(overlay): give overlay wrappers a z-index layer so popovers out-paint page stacking contexts (#149). Core's `overlay()` accepts a new `zIndex` option (number or CSS value) applied to the fixed wrapper — the actual stacking context, where a layer on the content cannot help. `popover()` defaults the wrapper to a new `--oc-z-popover: 1005` kit layer (between `--oc-z-overlay` and `--oc-z-dropdown`), overridable via the new `zIndex` option, so popovers no longer lose to sticky headers, sidebars, or transformed cards.
+fix(overlay): give overlay wrappers a z-index layer so portalled surfaces out-paint page stacking contexts (#149). Core's `overlay()` now sets a default `z-index: 1000` on its fixed wrapper — the actual stacking context, where a layer on the content cannot help — overridable with the new `zIndex` option (number or CSS value). In the kit, `popover()` layers its wrapper with a new `--oc-z-popover: 1005` variable (between `--oc-z-overlay` and `--oc-z-dropdown`, re-themeable) and `dropdown()` forwards `--oc-z-dropdown` to its wrapper, so both compose above sticky headers, sidebars, and transformed cards.

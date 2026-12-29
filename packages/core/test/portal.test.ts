@@ -400,11 +400,12 @@ test("overlay flips at the viewport edge using the injected rects", () => {
   result.dispose();
 });
 
-test("overlay layers the fixed wrapper via the zIndex option (#149)", (t) => {
+test("overlay layers the fixed wrapper with a default z-index, overridable (#149)", (t) => {
   const { env, rects, anchor } = injectedEnv();
-  // No layer by default: the wrapper stays at `z-index: auto` (back-compat).
+  // Default layer: the wrapper is the fixed stacking context, so it carries
+  // a z-index of its own by default rather than painting at `auto`.
   const plain = overlay(anchor, html`<span>a</span>`, { measure: measureFrom(rects) });
-  assert.equal(style(plain.element).zIndex, "");
+  assert.equal(style(plain.element).zIndex, "1000");
 
   // A CSS value (e.g. a theme layer variable) lands on the wrapper — the
   // fixed wrapper is itself a stacking context, so the layer has to live
