@@ -13,6 +13,15 @@ export interface CacheEntry<T> {
   readonly stateSignal: Signal<ResourceState<T>>;
   /** Promise of the inflight fetch, while one is running. */
   inflight?: Promise<ResourceState<T>> | undefined;
+  /**
+   * Reactive flag: true while any fetch (initial load, background
+   * revalidation, or refresh) is inflight. Kept in lockstep with
+   * `inflight`: raised in resource.ts's startFetch and cleared on every
+   * path that settles or neutralizes the fetch (settle, error, abort by
+   * eviction/cache-clear/optimistic hold). Separate from stateSignal so a
+   * revalidation over fresh data flips this without committing state (#122).
+   */
+  readonly fetchingSignal: Signal<boolean>;
   /** AbortController of the inflight fetch. */
   controller?: AbortController | undefined;
   /** True while the inflight fetch was started by an explicit refresh(). */
@@ -53,6 +62,7 @@ export function getEntry<T>(key: string, initial: ResourceState<T>): CacheEntry<
   if (existing !== undefined) return existing as unknown as CacheEntry<T>;
   const entry: CacheEntry<T> = {
     stateSignal: signal(initial),
+    fetchingSignal: signal(false),
     updatedAt: initial.updatedAt,
     lastBackgroundAt: 0,
     optimisticHolds: 0,
@@ -76,6 +86,7 @@ export function clearResourceCache(): void {
     entry.controller?.abort();
     entry.inflight = undefined;
     entry.controller = undefined;
+    entry.fetchingSignal.set(false);
   }
   registry.clear();
 }
@@ -100,6 +111,7 @@ export function evictResource(key: string): boolean {
   entry.inflight = undefined;
   entry.controller = undefined;
   entry.forced = false;
+  entry.fetchingSignal.set(false);
   registry.delete(key);
   return true;
 }
@@ -158,6 +170,7 @@ export function evictOldestResources(prefix: string, keep: number): number {
     entry.inflight = undefined;
     entry.controller = undefined;
     entry.forced = false;
+    entry.fetchingSignal.set(false);
     registry.delete(key);
   }
   return evicted.length;
@@ -242,6 +255,7 @@ export function acquireOptimisticHold(key: string): void {
     entry.inflight = undefined;
     entry.controller = undefined;
     entry.forced = false;
+    entry.fetchingSignal.set(false);
     entry.deferredRevalidation = true;
   }
   entry.optimisticHolds += 1;
@@ -332,6 +346,7 @@ export function restoreEntry<T>(key: string, state: ResourceState<T>): void {
   registry.get(key)?.controller?.abort();
   const entry: CacheEntry<T> = {
     stateSignal: signal(state),
+    fetchingSignal: signal(false),
     updatedAt: state.updatedAt,
     lastBackgroundAt: 0,
     optimisticHolds: 0,

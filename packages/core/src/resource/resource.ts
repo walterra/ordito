@@ -51,6 +51,16 @@ export interface Resource<T> extends Versioned {
   (): ResourceState<T>;
   /** Untracked read. */
   peek(): ResourceState<T>;
+  /**
+   * True while ANY fetch is in flight — the initial load, a background
+   * (swr-window) revalidation, and an explicit refresh() alike (#122,
+   * react-query's `isFetching`). Flips down again when the fetch settles,
+   * success or error. Carried as a separate reactive read rather than a
+   * ResourceState field: a revalidation over fresh data must be
+   * observable WITHOUT committing a state change, so data identity stays
+   * stable across revalidations.
+   */
+  fetching: { (): boolean; peek(): boolean };
   /** The dedupe identity of this resource. */
   readonly key: string;
   /**
@@ -130,6 +140,10 @@ export function resource<T>(
     const controller = new AbortController();
     entry.controller = controller;
     entry.forced = forced;
+    // A fetch is inflight from this point: raise the flag before the fetch
+    // starts (a superseded fetch never lowers it — the newer fetch keeps it
+    // up; only settles and neutralizations clear it, see below).
+    entry.fetchingSignal.set(true);
     // The bookkeeping fields are cleared BEFORE the state write is committed,
     // never after (a post-commit `finally` is too late). Subscribers that
     // observe the commit synchronously — a computed's eager refresh runs the
@@ -149,6 +163,9 @@ export function resource<T>(
           entry.inflight = undefined;
           entry.controller = undefined;
           entry.forced = false;
+          // Lower the flag with the rest of the bookkeeping, BEFORE the state
+          // commit, so a read made inside the commit sees a settled entry.
+          entry.fetchingSignal.set(false);
           // Flag before the commit so reads made inside it (a computed's
           // eager refresh runs the resource's read synchronously during
           // stateSignal.set) stay suppressed; the clearing microtask is
@@ -171,6 +188,7 @@ export function resource<T>(
           entry.inflight = undefined;
           entry.controller = undefined;
           entry.forced = false;
+          entry.fetchingSignal.set(false);
           entry.stateSignal.set({
             status: "errored",
             data: previous.data,
@@ -226,6 +244,12 @@ export function resource<T>(
 
   const api = read as Resource<T>;
   api.peek = () => entry.stateSignal.peek();
+  // Read-only Signal surface: the tracked read and the untracked peek of the
+  // entry's fetching flag, without exposing set/update — like Resource
+  // itself, the flag is written only by the fetch pipeline.
+  const fetching = (() => entry.fetchingSignal()) as Resource<T>["fetching"];
+  fetching.peek = (): boolean => entry.fetchingSignal.peek();
+  api.fetching = fetching;
   api.refresh = refresh;
   api.subscribe = (listener: () => void): (() => void) => entry.stateSignal.subscribe(listener);
   // Live getter, not a snapshot: Versioned semantics require `version` to
