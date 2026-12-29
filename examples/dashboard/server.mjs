@@ -51,6 +51,20 @@ const MIME = {
 
 const HELPER = "data/trips.bin is not built yet — run:\n  node examples/dashboard/scripts/build-real-data.ts\n";
 
+/** True if the If-None-Match header contains the current strong ETag. */
+function etagMatches(header, etag) {
+  if (header.trim() === "*") return true;
+  return header
+    .split(",")
+    .map((candidate) => {
+      const value = candidate.trim();
+      // Weak validators (W/"…") are never comparable per RFC 9110 §8.8.3.2;
+      // the server only emits strong ETags, so drop weak candidates.
+      return value.startsWith("W/") ? "" : value;
+    })
+    .includes(etag);
+}
+
 /** Resolve a URL pathname to a file, or return {error, status}. */
 function resolveFile(pathname) {
   const path = pathname === "/" ? "/index.html" : pathname;
@@ -97,10 +111,24 @@ const server = createServer(async (req, res) => {
     }
 
     const type = MIME[extname(file).toLowerCase()] ?? "application/octet-stream";
+
+    // Strong ETag from (size, mtime): any rebuild — of trips.bin or any file —
+    // changes mtime and invalidates. "no-cache" means the browser must revalidate
+    // before reusing its copy, so a full page refresh costs one conditional
+    // request; if the ETag still matches, the 304 below answers it with zero
+    // body bytes and the 9.6 MB dataset is transferred exactly once per change.
+    const etag = `"${info.size.toString(16)}-${info.mtimeMs.toString(16)}"`;
+    const requested = req.headers["if-none-match"];
+    if (requested && etagMatches(requested, etag)) {
+      res.writeHead(304, { etag, "cache-control": "no-cache" }).end();
+      return;
+    }
+
     res.writeHead(200, {
       "content-type": type,
       "content-length": info.size,
       "cache-control": "no-cache",
+      etag,
     });
     createReadStream(file).pipe(res);
   } catch (e) {
