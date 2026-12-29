@@ -1,0 +1,495 @@
+/* ordito dashboard — instrument chrome (pass 2).
+   Near-black flat surfaces, hairline separators instead of card borders,
+   compact uppercase micro-labels, one desaturated cyan accent, tabular
+   numerals everywhere. Tight 4–8px vertical rhythm; the table is the
+   dominant surface. Histogram/bar-chart structure is untouched — this is
+   purely chrome around the same SVG primitives. */
+
+:root {
+  --bg: #06080d;
+  --panel: #0c1018;
+  --panel-hi: #10151f;
+  --line: #ffffff0f;          /* hairline separators */
+  --line-strong: #ffffff1c;
+  --text: #e6eaf0;
+  --muted: #768194;
+  --accent: #57b6d9;          /* the ONE accent — cyan, usage kept minimal */
+  --accent-soft: #57b6d91c;
+  --accent-edge: #57b6d945;
+  --warm: #e0a066;            /* markers / live ranges only */
+  --bar-full: #1e2637;
+  --bar-filter: #4aa9cc;      /* bars/heat: same cyan family, desaturated */
+  --radius: 3px;              /* instrument chrome: nearly square corners */
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);      /* flat — no gradients, no glows */
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* One viewport: #app fills the window, .layout is a grid whose table row
+   soaks up whatever height the topbar + charts leave (see .layout). */
+#app {
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 8px 12px 10px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+}
+
+.eyebrow {
+  margin: 0 0 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.muted { color: var(--muted); margin: 3px 0 0; font-size: 11.5px; }
+.mono { font-family: var(--mono); }
+
+h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--panel-hi);
+  border: 1px solid var(--line);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+/* ---- loading ------------------------------------------------------------ */
+
+.loading { text-align: center; padding: 28px 16px; margin-top: 48px; }
+.progress {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bar-full);
+  overflow: hidden;
+  margin: 14px auto 6px;
+  max-width: 340px;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 120ms linear;
+}
+.progress-label { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+
+/* ---- layout -------------------------------------------------------------- */
+
+/* Row 3 (the table) is the only flexible row: topbar, charts and colophon
+   take what they need, the table fills the rest — visible rows = whatever
+   fits, recomputed from the scroller's clientHeight in app.js. */
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(96px, 1fr) auto;
+  gap: 6px;
+}
+
+/* ---- top bar: title + live readouts + filter strip, ONE row -------------- */
+/* A single instrument band, HEIGHT-STABLE in every filter state: title,
+   inline readouts and the chip strip share one row and no piece of the
+   row is allowed to wrap taller (readouts nowrap, chips scroll sideways
+   in a fixed-height strip) — selecting in any panel must never change
+   this header's height or anything below it moves. */
+
+.topbar { padding: 0; }
+.topbar-row {
+  display: flex;
+  align-items: center;
+  gap: 2px 16px;
+  flex-wrap: wrap;
+  padding: 5px 12px;
+}
+.topbar h1 { font-size: 13.5px; font-weight: 640; white-space: nowrap; }
+
+/* Inline readouts: tabular value + small uppercase label, hairline
+   separators between them — a channel strip, not a row of cards. */
+.stats {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;           /* readouts never wrap the band taller */
+  margin-left: auto;
+}
+.stat {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 14px;
+  border-left: 1px solid var(--line);
+}
+.stat:first-child { border-left: none; padding-left: 0; }
+.stat.accent .stat-value { color: var(--accent); }
+.stat-value {
+  font-size: 14px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* ---- filter strip (inline segment of the topbar row) ---------------------- */
+/* Low-profile inline strip: chips ride inside the topbar row, the strip
+   takes the leftover width and wraps only when chips overflow. */
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;           /* the strip is one line, always */
+  flex: 1 1 220px;
+  min-width: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.filters-label {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  font-weight: 600;
+}
+/* The chip strip: a fixed-height single row that scrolls sideways when
+   chips overflow — its height NEVER grows with the number of filters, so
+   the topbar (and the whole layout below it) is pixel-stable across every
+   filter state. `height` here is bound by test/chip-strip.test.mjs. */
+.chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  height: 22px;                /* exactly one chip row — do not change */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #232d40 transparent;
+}
+.chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  gap: 5px;
+  align-items: center;
+  background: var(--accent-soft);
+  color: var(--text);
+  border: 1px solid var(--accent-edge);
+  border-radius: 3px;
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.chip:hover { background: #57b6d92e; }
+.chip-dim {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  font-weight: 700;
+}
+.chip-x { color: var(--muted); }
+.clear {
+  margin-left: auto;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  padding: 1px 10px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.clear:not(:disabled) { color: var(--text); border-color: var(--accent-edge); }
+.clear:not(:disabled):hover { background: var(--accent-soft); }
+.clear:disabled { opacity: 0.35; cursor: default; }
+
+/* ---- charts --------------------------------------------------------------- */
+
+/* Charts: the pickup map is the wide left column (spanning both chart
+   rows); the chart columns to its right are EQUAL-width (each 1fr — they
+   can never drift apart again) and the far-right column stacks the two
+   smaller dimensions (pax over distance). Every chart panel is the same
+   height, and each svg fills its panel at ANY panel aspect: the viewBox
+   height adapts to the slot's real pixel aspect (adaptiveViewBox in
+   charts.js), so the geometry is laid out in real units — no letterbox
+   bands, no anisotropic stretching. */
+.charts {
+  display: grid;
+  grid-template-columns: 380px repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.chart-map { grid-column: 1; grid-row: 1 / span 2; }
+@media (max-width: 900px) {
+  .charts { grid-template-columns: 1fr; }
+  .chart-map { grid-column: auto; grid-row: auto; }
+  .chart-map .chart-svg-slot { min-height: 320px; }
+}
+
+/* Compact header row: title left, count readout right, hairline under it. */
+.chart { margin: 0; display: flex; flex-direction: column; gap: 2px; padding: 5px 9px 4px; }
+.chart figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--line);
+}
+.chart h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--text);
+  white-space: nowrap;
+}
+.chart-total {
+  font-family: var(--mono);
+  font-size: 10px;
+  /* the "146 / 200,000" readout never wraps to a second line — a long geo
+     range would otherwise grow the caption (and shift the whole panel) */
+  white-space: nowrap;
+  /* tabular instrument readout: shown value in accent, gently dimmed */
+  color: color-mix(in srgb, var(--accent) 72%, var(--muted));
+  font-variant-numeric: tabular-nums;
+}
+/* Split readout ("shown / total"): the "total" side sits back, "shown"
+   keeps the accent read. */
+.chart-total .chart-total-dim { color: var(--muted); }
+/* Every chart slot flexes to fill its panel and carries a fixed pixel
+   floor — panel heights are min-height-driven, never aspect-driven, so they
+   are identical across widths and across filter/hover states (the svg's
+   adaptive viewBox follows the slot; the slot never follows the svg). */
+.chart-svg-slot { width: 100%; flex: 1 1 0; min-height: 150px; min-width: 0; }
+.chart-svg {
+  width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none;
+  /* brushing must never select page text */
+  user-select: none; -webkit-user-select: none;
+}
+
+.bar-full { fill: var(--bar-full); }
+.bar-filter { fill: var(--bar-filter); }
+.bar-selected { stroke: #ffffffcc; stroke-width: 1.25; }
+/* translucent overlay band tracking the live brush selection */
+.brush-band {
+  fill: #57b6d91f;
+  stroke: #57b6d977;
+  stroke-width: 1;
+  pointer-events: none;
+}
+.chart-side {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+/* range + total live on one line with the title: nowrap + ellipsis so a
+   long filter description can never wrap the caption taller (stable panel
+   heights across filter states). */
+/* Active-selection range + hover info live on ONE header line with the
+   count readout (no per-chart footer band): the range describes the active
+   filter, the hover span describes the cell under the pointer, and the
+   total is the shown/total pair. All nowrap + ellipsis on a fixed-height
+   caption — panel heights never change across filter/hover states. */
+.chart-range {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--warm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-hover {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Axis label color/family live here; the SIZE is a deliberate viewBox-unit
+   attribute set in charts.js (AXIS_FONT) so it never drifts with panel
+   width or with this rule. */
+.axis { fill: var(--muted); font-family: var(--mono); }
+.heat-cell { fill: var(--bar-filter); cursor: pointer; }
+
+/* ---- pickup map ---------------------------------------------------------- */
+
+/* The map is the wide left column spanning both chart rows. The SVG fills
+   the slot edge-to-edge: the viewBox is grown on the slack axis (see
+   fitViewBox in map.js) to match the slot aspect, so there is no letterbox
+   band inside the panel — the growth reads as open water. The slot has
+   flex-basis 0 so the map's intrinsic svg height never drives the chart
+   row heights (that would leave a dead band under every chart panel).
+*/
+.chart-map .chart-svg-slot {
+  flex: 1 1 0;
+  min-height: 200px;
+  min-width: 0;
+}
+.chart-map .map-svg { width: 100%; height: 100%; }
+
+.map-borough {
+  fill: #131a28;
+  stroke: var(--line-strong);
+  stroke-width: 0.8;
+  cursor: pointer;
+}
+.map-borough:hover { fill: #1a2336; }
+.map-borough-on { fill: #2b3d5e; stroke: #ffffffcc; stroke-width: 1; }
+.map-cell { fill: var(--bar-filter); }
+/* muted underlay of the full density, same role as the bar-full rects */
+.map-cell-full { fill: var(--bar-full); }
+.map-marker {
+  fill: var(--warm);
+  stroke: var(--bg);
+  stroke-width: 1;
+  cursor: pointer;
+}
+.map-marker.map-borough-on { stroke: #ffffffcc; }
+.map-marker-label {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+}
+
+/* ---- virtualized table ------------------------------------------------------ */
+/* The dominant surface: flat panel, hairline grid, tighter mono-feeling
+   cells, visible zebra, right-aligned numerics. The scroll container fills
+   the flexible grid row (whatever height the topbar + charts leave); its
+   clientHeight feeds viewportHeight in app.js. Row height and scroll height
+   are bound to ROW_H in app.js — do not change. */
+
+.table-wrap {
+  padding: 0;
+  overflow: hidden;
+  background: #0a0e15;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.table-head,
+.row {
+  display: grid;
+  grid-template-columns: 84px 1fr 1.1fr 56px 100px 84px;
+  gap: 10px;
+  align-items: center;
+  padding: 0 12px;
+}
+.table-head {
+  height: 28px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
+}
+.table-scroll {
+  flex: 1;                     /* fills the grid row; clientHeight drives
+                                  the virtual window (app.js) */
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #232d40 transparent;
+}
+.table-canvas { position: relative; }
+.row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;                /* bound to ROW_H in app.js */
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+}
+.row:nth-child(odd) { background: #ffffff09; }   /* stronger zebra */
+.row:hover { background: #ffffff12; }
+/* drag-and-drop (core draggable/dropZone): a row being dragged dims in
+   place; a grabbed row (keyboard mode) and a hovered drop zone take the
+   quiet accent treatment — outline only, no layout shift. */
+.row.o-dragging { opacity: 0.45; }
+.row.o-drag-grabbed {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent-edge);
+  outline-offset: -1px;
+}
+.chart.drop-target {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+}
+/* numeric columns read right-aligned, like the dataset grid */
+.table-head span:nth-child(n+4),
+.row span:nth-child(n+4) { text-align: right; }
+.row .mono { color: #cdd4de; }
+
+.colophon {
+  text-align: center;
+  color: var(--muted);
+  font-size: 10px;
+}
+.perf-toggle {
+  background: none; border: none; padding: 0;
+  color: var(--muted); font: inherit; cursor: pointer;
+  text-decoration: underline dotted;
+}
+.perf-toggle:hover { color: var(--text); }
+.perf-hud {
+  position: fixed; right: 12px; bottom: 10px;
+  font-family: var(--mono); font-size: 10px; color: var(--muted);
+  background: #0c1018f2; border: 1px solid var(--line-strong);
+  border-radius: 3px; padding: 2px 8px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

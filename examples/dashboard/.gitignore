@@ -1,0 +1,7 @@
+# Real dataset — COMMITTED artifact (regenerate with `node scripts/build-real-data.ts`;
+# the synthetic generator `scripts/generate-data.ts` is test-only now)
+!data/trips.bin
+# Build-time download cache for the pinned TLC sources (gitignored)
+data/.cache/
+# pnpm workspace install (test-only deps)
+node_modules/

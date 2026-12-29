@@ -1,0 +1,12 @@
+{
+  "name": "dashboard-demo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "crossfilter dashboard demo — test-only workspace deps; the demo itself ships zero runtime dependencies (browser code resolves @orditojs/core and @orditojs/charts through the import map)",
+  "type": "module",
+  "devDependencies": {
+    "@orditojs/charts": "workspace:*",
+    "@orditojs/core": "workspace:*",
+    "jsdom": "^31.3.0"
+  }
+}
