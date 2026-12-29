@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ordito bench-table — benchmark runner &amp; results</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="../src/style.css" />
+  <link rel="stylesheet" href="bench.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "@orditojs/core": "/_core/index.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="bench-header">
+    <h1>ordito bench-table — benchmark runner</h1>
+    <p class="bench-sub">
+      js-framework-benchmark keyed scenarios against this page's own
+      <code>@orditojs/core</code> app. The table below the controls is the
+      app under test — watch it work while the numbers run.
+    </p>
+    <nav><a href="../index.html">← app-only page</a></nav>
+  </header>
+
+  <section id="controls"></section>
+  <section id="results"></section>
+
+  <details id="methodology" class="bench-methodology">
+    <summary>Measurement methodology (read before quoting numbers)</summary>
+    <div id="methodology-body"></div>
+  </details>
+
+  <div id="app-host"></div>
+  <script type="module" src="runner.js"></script>
+</body>
+</html>

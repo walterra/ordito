@@ -1,0 +1,14 @@
+{
+  "name": "bench-table-example",
+  "private": true,
+  "version": "0.0.0",
+  "description": "js-framework-benchmark keyed-table example for @orditojs/core — create/swap/remove/clear/selective-update at 1k/10k/100k rows, plus tag toggling, removeevery, a timing HUD, an in-page benchmark runner and results page. The demo itself ships zero runtime dependencies (the browser resolves @orditojs/core through the import map to the workspace build).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@orditojs/core": "workspace:*",
+    "jsdom": "^31.3.0"
+  }
+}

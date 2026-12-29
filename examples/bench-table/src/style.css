@@ -1,0 +1,124 @@
+/*
+ * bench-table example stylesheet — written for this example (not vendored
+ * from Bootstrap or js-framework-benchmark): a small bootstrap-flavored
+ * approximation of the js-framework-benchmark look (jumbotron, primary
+ * buttons, striped/hover table, .danger selection highlight) so the DOM
+ * keeps the official class vocabulary without shipping Bootstrap.
+ *
+ * The row-remove affordance reuses the .glyphicon.glyphicon-remove class
+ * name for fidelity with the official table shape; without the Bootstrap
+ * glyph font it renders the ✕ fallback defined here.
+ */
+
+:root {
+  --bs-body-bg: #fff;
+  --bs-body-color: #212529;
+  --bs-border: #dee2e6;
+  --bs-primary: #0d6efd;
+  --bs-primary-hover: #0b5ed7;
+  --bs-danger-bg: #f8d7da;
+  --bs-muted: #6c757d;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 1rem 2rem 4rem;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--bs-body-color);
+  background: var(--bs-body-bg);
+}
+
+/* --- grid approximation -------------------------------------------------- */
+.row { display: flex; flex-wrap: wrap; margin: 0 -0.5rem; }
+[class*="col-"] { padding: 0 0.5rem; }
+.col-md-6 { flex: 0 0 50%; max-width: 50%; }
+.col-sm-6 { flex: 0 0 50%; max-width: 50%; }
+.col-sm-4 { flex: 0 0 33.3333%; max-width: 33.3333%; }
+.smallpad { margin-bottom: 0.75rem; }
+
+/* --- jumbotron ------------------------------------------------------------ */
+.jumbotron {
+  padding: 2rem 1rem;
+  margin-bottom: 1.5rem;
+  background-color: #e9ecef;
+  border-radius: 0.5rem;
+}
+.jumbotron h1 { margin: 0; font-size: 2.5rem; font-weight: 500; }
+
+/* --- buttons -------------------------------------------------------------- */
+.btn {
+  display: inline-block;
+  padding: 0.375rem 0.75rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  text-align: center;
+  user-select: none;
+}
+.btn-block { display: block; width: 100%; }
+.btn-primary {
+  color: #fff;
+  background-color: var(--bs-primary);
+  border-color: var(--bs-primary);
+}
+.btn-primary:hover { background-color: var(--bs-primary-hover); }
+.btn-primary:active { background-color: #0a58ca; }
+
+/* --- table ---------------------------------------------------------------- */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.table th, .table td {
+  padding: 0.75rem;
+  vertical-align: top;
+  border-top: 1px solid var(--bs-border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table-striped > tbody > tr:nth-of-type(odd) > * { background-color: rgba(0, 0, 0, 0.05); }
+.table-hover > tbody > tr:hover > * { background-color: rgba(0, 0, 0, 0.075); }
+
+/* selected row (official highlight class) */
+.table > tbody > tr.danger > td { background-color: var(--bs-danger-bg); }
+
+/* column widths mirroring the official keyed table */
+.col-md-1 { width: 8.3333%; }
+.col-md-2 { width: 16.6667%; }
+.col-md-4 { width: 33.3333%; }
+
+td a { color: var(--bs-primary); text-decoration: none; cursor: pointer; }
+td a:hover { text-decoration: underline; }
+
+/* --- glyphicons approximation ---------------------------------------------- */
+.glyphicon { display: inline-block; }
+.glyphicon-remove::before { content: "\2715"; color: #d9534f; font-weight: 700; }
+
+/* the official page keeps an off-screen preload icon; harmless here */
+.preloadicon { position: absolute; left: -9999px; }
+
+/* --- tags column (extension: old-js-framework-benchmark flavor) ------------- */
+td.tag.bold { font-weight: 700; }
+td.tag.italic { font-style: italic; }
+
+.btn-secondary {
+  background: var(--bs-muted); border-color: var(--bs-muted); color: #fff;
+}
+.btn-secondary:hover { filter: brightness(1.1); }
+
+/* --- timing HUD (opt-in measurement aid; see README) ------------------------ */
+.bench-hud {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 10;
+  padding: 0.5rem 0.75rem; max-width: 22rem;
+  background: #212529; color: #f8f9fa; border-radius: 0.5rem;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
