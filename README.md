@@ -214,6 +214,33 @@ well-known runtime registry (`Symbol.for("@orditojs/core")`) at load: if a
 SECOND core instance loads anyway, it `console.warn`s once with this recipe —
 detect-and-warn only, no behavior change.
 
+**Dedupe recipe for no-build / CDN consumers (import maps).** Browsers have no
+package manager: two `esm.sh` URLs are two module instances **even at the same
+version** (`https://esm.sh/@orditojs/core@0.11.1` and its internal
+`.../es2022/core.mjs` build are different specifiers, and `?deps=` pins produce
+yet another URL). An import map gives every specifier one resolved URL, so the
+whole app — core and companions — shares one kernel:
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "@orditojs/core": "https://esm.sh/@orditojs/core@0.11.1",
+    "@orditojs/charts": "https://esm.sh/@orditojs/charts@0.1.0?deps=@orditojs/core@0.11.1"
+  }
+}
+</script>
+<script type="module">
+  import { signal } from "@orditojs/core";
+  // companions resolve their core through the SAME map entry
+</script>
+```
+
+Pin every `@orditojs/*` specifier to one core version in the map (the `?deps=`
+query on companions makes *their* internal core import resolve to the pinned
+build). As with strict installers, the runtime guard above still catches any
+slippage — two instances still `console.warn`.
+
 ## Development
 
 ```sh
