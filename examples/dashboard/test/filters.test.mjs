@@ -391,8 +391,9 @@ test("membership toggling adds and removes, emptying to null", () => {
 
 test("pax and distance dimensions filter, exclude-self, and describe", () => {
   const cf = fresh();
-  // Pax: bin b = b+1 riders; a [1,1] filter keeps exactly the 2-rider rows.
-  cf.set("pax", rangeFilter(1, 1));
+  // Pax: bin b = b riders (bin 0 = the "0 reported" sentinel); a [2,2] filter
+  // keeps exactly the 2-rider rows.
+  cf.set("pax", rangeFilter(2, 2));
   const kept = cf.filteredIndices();
   assert.ok(kept.length > 0 && kept.length < N);
   for (const i of kept) assert.equal(cols.passengers[i], 2);
@@ -425,8 +426,9 @@ test("pax and distance dimensions filter, exclude-self, and describe", () => {
   for (const i of forPaxChart2) assert.ok(cols.distance[i] < edge);
 
   // Chips.
-  assert.equal(describeFilter("pax", rangeFilter(1, 1), null), "2 riders");
-  assert.equal(describeFilter("pax", rangeFilter(0, 2), null), "1–3 riders");
+  assert.equal(describeFilter("pax", rangeFilter(2, 2), null), "2 riders");
+  assert.equal(describeFilter("pax", rangeFilter(1, 3), null), "1–3 riders");
+  assert.equal(describeFilter("pax", rangeFilter(0, 0), null), "pax unreported");
   assert.match(describeFilter("distance", rangeFilter(0, 0), distRange), /^\d+(\.\d)?–\d+(\.\d)? km$/);
 });
 

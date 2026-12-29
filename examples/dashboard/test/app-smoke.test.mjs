@@ -24,7 +24,7 @@ const binPath = join(root, "data", "trips.bin");
 
 test("the dashboard app boots and cross-filters in a DOM", async (t) => {
   if (!existsSync(binPath)) {
-    t.skip("data/trips.bin not generated — run node scripts/generate-data.ts");
+    t.skip("data/trips.bin not generated — run node scripts/build-real-data.ts");
     return;
   }
 

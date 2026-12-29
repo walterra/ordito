@@ -2,6 +2,12 @@
  * Deterministic synthetic NYC yellow-taxi trip generator for the ordito
  * dashboard demo.
  *
+ * NOTE: the demo now RUNS on real TLC data (`scripts/build-real-data.ts`
+ * builds data/trips.bin). This generator stays for the test suite only —
+ * `test/filters.test.mjs` uses genTrips() as a deterministic, correlated
+ * fixture (its semantic assertions — rush-hour skew, airport fares, zone
+ * clusters — describe THIS generator, not the shipped dataset).
+ *
  * ~200,000 trips spread over 30 days (2026-11-01 .. 2026-11-30), generated
  * with a seeded PRNG (mulberry32, seed 42) so every run — and every test —
  * produces byte-identical data. The generator deliberately bakes in

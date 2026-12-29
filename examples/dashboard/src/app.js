@@ -130,7 +130,7 @@ effect(() => {
       <div class="loading card">
         <h1>Could not load the dataset</h1>
         <p class="muted">${String(state.error)}</p>
-        <p class="muted">Run <code>node scripts/generate-data.ts</code> first.</p>
+        <p class="muted">Run <code>node scripts/build-real-data.ts</code> first.</p>
       </div>
     `;
     mount(err, app);
@@ -318,8 +318,9 @@ function buildDashboard(decoded) {
   const fareLabel = (b) =>
     `$${(fareRange.lo + b * fareRange.width).toFixed(0)}`;
   const hourLabel = (b) => `${pad2(b)}:00`;
-  // Pax bins are whole rider counts (bin b = b+1 riders); distance uses km.
-  const paxLabel = (b) => `${b + 1}`;
+  // Pax bins are whole rider counts (bin b = b riders; bin 0 = passenger_count 0,
+  // TLC's "not reported" sentinel); distance uses km.
+  const paxLabel = (b) => `${b}`;
   const distLabel = (b) =>
     `${(distRange.lo + b * distRange.width).toFixed(0)} km`;
 
@@ -651,7 +652,9 @@ function buildDashboard(decoded) {
   return view;
 }
 
-/** "Sun 08:35" from epoch seconds (dataset spans Nov 2026, UTC). */
+/** "Sun 08:35" from epoch seconds. The dataset stores each pickup's America/
+ *  New_York WALL time encoded as a UTC epoch (see data/README.md), so the
+ *  getUTC* reads render the rider's local clock, matching the hour columns. */
 function formatTime(ts) {
   const d = new Date(ts * 1000);
   return `${WEEKDAYS[d.getUTCDay()]} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;

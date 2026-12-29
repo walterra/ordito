@@ -17,7 +17,8 @@
  * - `borough`: membership of selected borough ids
  * - `cell`:    membership of selected weekday×hour cells (wd * 24 + h)
  * - `geo`:     box filter [minLat, maxLat, minLon, maxLon] (map brush)
- * - `pax`:     range filter over rider-count bins (bin b = b+1 passengers)
+ * - `pax`:     range filter over rider-count bins (bin b = b passengers;
+ *              bin 0 = passenger_count 0, TLC's "not reported" sentinel)
  * - `distance`: range filter over trip-distance (km) histogram bins
  *
  * Each chart filters on its OWN dimension and every OTHER chart reflects the
@@ -49,13 +50,15 @@ export const DIMENSIONS = ["fare", "hour", "borough", "cell", "geo", "pax", "dis
  * Fixed lon/lat grid for the map's density binning: a 40×40 box covering the
  * five boroughs plus the JFK/LGA corridors. The box is a constant (not
  * data-derived) so full and filtered density always share geometry, and it
- * comfortably contains every generated pickup.
+ * comfortably contains every RETAINED TLC zone centroid (the four boroughs +
+ * the two airport zones; centroids span lat 40.559–40.900, lon -74.045–
+ * -73.711 — see data/README.md), so every pickup lands in a density cell.
  */
 export const GEO_GRID = Object.freeze({
-  lon0: -74.05,
-  lon1: -73.73,
-  lat0: 40.565,
-  lat1: 40.89,
+  lon0: -74.06,
+  lon1: -73.69,
+  lat0: 40.54,
+  lat1: 40.92,
   nx: 40,
   ny: 40,
 });
@@ -66,9 +69,11 @@ export const GEO_GRID = Object.freeze({
  */
 export const FARE_BINS = 36;
 export const DISTANCE_BINS = 30;
-/** Rider-count bins: the dataset's max is 5 passengers, one bin per count. */
-export const PAX_BINS = 5;
-/** Bin geometry for the rider-count dimension: bin b covers pax = b+1. */
+/** Rider-count bins: the REAL dataset's passenger_count runs 0–9 (0 is TLC's
+ *  "not reported" sentinel — kept as-is, honestly), one bin per count. */
+export const PAX_BINS = 10;
+/** Bin geometry for the rider-count dimension: bin b covers pax = b
+ *  (bin 0 = 0 reported passengers). */
 export const PAX_RANGE = Object.freeze({ lo: 0, hi: PAX_BINS, width: 1, count: PAX_BINS });
 
 /**
@@ -108,7 +113,7 @@ export function rangeBin(value, range) {
  * - hour:     hour of day (0..23)
  * - borough:  borough id (0..5)
  * - cell:     weekday * 24 + hour
- * - pax:      rider count - 1 (bin per integer value)
+ * - pax:      rider count (bin per integer value, clamped into 0..PAX_BINS-1)
  * - distance: rangeBin over distance (km) with the given range
  */
 export function binOf(dim, i, cols, range) {
@@ -122,7 +127,7 @@ export function binOf(dim, i, cols, range) {
     case "cell":
       return cols.weekday[i] * HOURS + cols.hour[i];
     case "pax":
-      return cols.passengers[i] - 1;
+      return Math.min(cols.passengers[i], PAX_BINS - 1);
     case "distance":
       return range ? rangeBin(cols.distance[i], range) : -1;
     default:
@@ -243,9 +248,12 @@ export function describeFilter(dim, value, range) {
     case "borough":
       return summarize(value.values.map((b) => BOROUGHS[b]));
     case "pax":
-      return value.lo === value.hi
-        ? `${value.lo + 1} rider${value.lo + 1 === 1 ? "" : "s"}`
-        : `${value.lo + 1}–${value.hi + 1} riders`;
+      if (value.lo === value.hi) {
+        return value.lo === 0
+          ? "pax unreported"
+          : `${value.lo} rider${value.lo === 1 ? "" : "s"}`;
+      }
+      return `${value.lo}–${value.hi} riders`;
     case "distance": {
       // Precision follows the bin width so the label stays chip/caption
       // compact: whole km when bins are ≥1 km wide, else one decimal.
@@ -364,7 +372,7 @@ export function createTripCrossfilter(cols, { fareRange, distRange }) {
       id: "pax",
       key: rowKey,
       matches: (i, f) => {
-        const b = cols.passengers[i] - 1;
+        const b = Math.min(cols.passengers[i], PAX_BINS - 1);
         return b >= f.lo && b <= f.hi;
       },
     },

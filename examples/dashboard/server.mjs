@@ -49,7 +49,7 @@ const MIME = {
   ".md": "text/markdown; charset=utf-8",
 };
 
-const HELPER = "data/trips.bin is not built yet — run:\n  node examples/dashboard/scripts/generate-data.ts\n";
+const HELPER = "data/trips.bin is not built yet — run:\n  node examples/dashboard/scripts/build-real-data.ts\n";
 
 /** Resolve a URL pathname to a file, or return {error, status}. */
 function resolveFile(pathname) {

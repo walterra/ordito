@@ -54,7 +54,7 @@ const HEAT_CELL_W = (VB_W - HEAT_X0 - 6) / 24, HEAT_CELL_H = 12;
 
 test("dashboard brush gestures", async (t) => {
   if (!existsSync(binPath)) {
-    t.skip("data/trips.bin not generated — run node scripts/generate-data.ts");
+    t.skip("data/trips.bin not generated — run node scripts/build-real-data.ts");
     return;
   }
 

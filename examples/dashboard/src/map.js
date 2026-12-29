@@ -649,10 +649,12 @@ export function createGeoMap(opts) {
       return;
     }
     const [minLat, maxLat, minLon, maxLon] = sel.box;
-    band.setAttribute("x", pxOf(minLon).toFixed(1));
-    band.setAttribute("y", pyOf(maxLat).toFixed(1));
-    band.setAttribute("width", Math.max(0, pxOf(maxLon) - pxOf(minLon)).toFixed(1));
-    band.setAttribute("height", Math.max(0, pyOf(minLat) - pyOf(maxLat)).toFixed(1));
+    // Full precision, not rounded: the band must render the committed box
+    // value exactly (tests project gestures through these attributes).
+    band.setAttribute("x", String(pxOf(minLon)));
+    band.setAttribute("y", String(pyOf(maxLat)));
+    band.setAttribute("width", String(Math.max(0, pxOf(maxLon) - pxOf(minLon))));
+    band.setAttribute("height", String(Math.max(0, pyOf(minLat) - pyOf(maxLat))));
     band.setAttribute("visibility", "visible");
   };
 
