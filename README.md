@@ -121,7 +121,10 @@ s.text();                            // "Hello world! Done" — the FULL turn, i
 
 ```ts
 const schema = object({ name: string().min(2), email: string().email() });
-const form = createForm(schema, { url: "/api/invites" });
+const form = createForm(schema, {
+  url: "/api/invites",
+  initialValues: { name: "Ada", email: "ada@example.com" },
+});
 
 html`
   <input value=${form.fields.name.value} />
@@ -130,7 +133,9 @@ html`
 `;
 ```
 
+- `initialValues` is a form-instance baseline (not a schema default), including nested objects and arrays. Construction starts clean; `reset()` restores that baseline and clears touched, dirty, and error channels. Initialization does not run presence validation; normal edit validation and `validateAll()` apply as before. Without it, reset keeps the existing empty-value behavior.
 - `fields.x.error` is one channel: client validation beats async validation beats server errors; a `422 { errors: {…} }` response patches it with zero mapping code.
+- Genuine DOM `input`/`change` events through two-way bindings mark the bound field touched; `fields.x.touch()` is available for explicit control wiring. Programmatic `value.set()`, `setValues()`, server updates, and initialization do not mark touched.
 - `fields.x.dirty` is a version comparison — free, and it survives changed-then-reverted edits.
 
 ## Known limits

@@ -153,8 +153,9 @@ html`<form onsubmit=${...}>
 The wrapper renders label + two-way-bound control + the field's **ranked error
 channel** (`fields.<name>.error` — client beats async beats server; each resolved
 channel clears), an `aria-invalid`/`aria-describedby` pair, and a dirty indicator that
-toggles with the field's dirty state. `type` accepts `"text" | "email" | "password" |
-"number" | "tel" | "url" | "textarea" | "checkbox"`.
+toggles with the field's dirty state. Genuine DOM `input`/`change` events mark the
+field touched; programmatic value writes and form-side updates do not. `type` accepts
+`"text" | "email" | "password" | "number" | "tel" | "url" | "textarea" | "checkbox"`.
 
 Two escape hatches reach the rendered control directly — no DOM queries, no
 `querySelector('.oc-field__input').focus()`:
@@ -205,8 +206,9 @@ state (checking is an edit; unchecking is an edit back), and the ranked error ch
 `aria-invalid`/`aria-describedby` wire to the checkbox itself. The wire differs where a
 checkbox is a different animal: the two-way binding is `checked` ⇄ the field's
 **boolean** value (not the stringified text `value`), DOM → form rides a `change`
-listener, and form-side flows (reset, `setValues`, server corrections) move the
-`checked` property through a mirroring effect owned by the field's own scope.
+listener that touches the field and writes the boolean, and form-side flows (reset,
+`setValues`, server corrections) move the `checked` property through a mirroring
+effect owned by the field's own scope without marking it touched.
 
 An untouched boolean field holds `undefined` and renders unchecked; after any
 interaction the value is always a real boolean (`false` included). A required

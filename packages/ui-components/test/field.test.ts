@@ -50,6 +50,42 @@ test("field: two-way binds the control; dirty indicator toggles", async () => {
   form.dispose();
 });
 
+test("field: DOM events touch the form field while programmatic writes stay untouched", async () => {
+  const { host, window, fire } = setup();
+  const form = createForm(object({ email: string() }), {
+    url: "/api/signup",
+    initialValues: { email: "ada@example.com" },
+  });
+  const { dispose } = render(
+    () => field({ form, name: "email", label: "Email", type: "email" }),
+    { container: host },
+  );
+  const input = host.querySelector<HTMLInputElement>("input")!;
+
+  assert.equal(form.fields.email.touched(), false);
+  form.fields.email.value.set("programmatic@example.com");
+  await settle();
+  assert.equal(input.value, "programmatic@example.com");
+  assert.equal(form.fields.email.touched(), false);
+
+  userEvent.type(input, "x");
+  await settle();
+  assert.equal(form.fields.email.touched(), true);
+  form.reset();
+  await settle();
+  assert.equal(form.fields.email.touched(), false);
+  assert.equal(input.value, "ada@example.com");
+
+  input.value = "changed@example.com";
+  fire(input, new window.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(form.fields.email.value.peek(), "changed@example.com");
+  assert.equal(form.fields.email.touched(), true);
+
+  dispose();
+  form.dispose();
+});
+
 test("field: per-field server error renders reactively; clearing it removes the message", async () => {
   const { document, host } = setup();
   const form = makeForm();
