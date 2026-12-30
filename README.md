@@ -27,6 +27,10 @@ const view = html`
 mount(view, document.body);
 ```
 
+## Documentation
+
+The [documentation home](docs/index.md) contains the [getting started guide](docs/getting-started.md), [core concepts](docs/core-concepts.md), [package overview](docs/packages.md), [API map](docs/api.md), and [repository examples](docs/examples.md). Package READMEs remain package-facing entry points; the docs tree provides the fuller guides and links back to the source and examples.
+
 ## The model
 
 Three layers, one graph:
