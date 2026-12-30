@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.3
+
+### Patch Changes
+
+- [#152](https://github.com/walterra/ordito/pull/152) [`8b23cbc`](https://github.com/walterra/ordito/commit/8b23cbc9c14a1d1c8cb307afc1f23d4da97a465d) - feat(forms): add `initialValues` baselines and event-driven touched tracking
+
+  `createForm` now accepts `initialValues?: Partial<T>` for scalar, nested-object, and array fields. Initial values start clean, and `reset()` restores that baseline (or the existing empty baseline when omitted) while clearing touched, dirty, and error channels. Initialization does not run presence validation; normal edit validation and `validateAll()` apply as before. Dirty remains version-stamped, including changed-then-reverted edits.
+
+  Field APIs expose `touch()`. Genuine DOM `input`/`change` events through core two-way bindings and `@orditojs/ui-components` `field()` text/checkbox controls mark only the bound field touched; programmatic writes, server updates, playback, and initialization do not. Input+change pairs avoid duplicate value writes, and reset invalidates stale async validation.
+
+- [#150](https://github.com/walterra/ordito/pull/150) [`3c9e291`](https://github.com/walterra/ordito/commit/3c9e291078590eddf9d0d4137ac5bc626381f948) - fix(overlay): give overlay wrappers a z-index layer so portalled surfaces out-paint page stacking contexts (#149). Core's `overlay()` now sets a default `z-index: 1000` on its fixed wrapper — the actual stacking context, where a layer on the content cannot help — overridable with the new `zIndex` option (number or CSS value). In the kit, `popover()` layers its wrapper with a new `--oc-z-popover: 1005` variable (between `--oc-z-overlay` and `--oc-z-dropdown`, re-themeable) and `dropdown()` forwards `--oc-z-dropdown` to its wrapper, so both compose above sticky headers, sidebars, and transformed cards.
+
 ## 0.11.2
 
 ### Patch Changes
