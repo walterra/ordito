@@ -76,6 +76,43 @@ test("field checkbox: two-way binding — checking drives the form, form drives 
   form.dispose();
 });
 
+test("field checkbox: DOM changes touch, while initialization and programmatic writes do not", async () => {
+  const { host } = setup();
+  const form = createForm(object({ email: string(), remember: boolean() }), {
+    url: "/api/login",
+    initialValues: { email: "ada@example.com", remember: false },
+  });
+  const { dispose } = render(
+    () => field({ form, name: "remember", label: "Remember me", type: "checkbox" }),
+    { container: host },
+  );
+  const input = host.querySelector<HTMLInputElement>("input")!;
+
+  assert.equal(input.checked, false);
+  assert.equal(form.fields.remember.touched(), false);
+  form.fields.remember.value.set(true);
+  await settle();
+  assert.equal(input.checked, true);
+  assert.equal(form.fields.remember.touched(), false);
+  assert.equal(form.touched(), false);
+
+  userEvent.click(input);
+  await settle();
+  assert.equal(form.fields.remember.value.peek(), false);
+  assert.equal(form.fields.remember.touched(), true);
+  assert.equal(form.touched(), true);
+
+  form.reset();
+  await settle();
+  assert.equal(input.checked, false);
+  assert.equal(form.fields.remember.value.peek(), false);
+  assert.equal(form.fields.remember.touched(), false);
+  assert.equal(form.touched(), false);
+
+  dispose();
+  form.dispose();
+});
+
 test("field checkbox: dirty tracking follows check/uncheck", async () => {
   const { host } = setup();
   const form = makeForm();

@@ -8,7 +8,9 @@
  * channels clear), an `aria-invalid`/`aria-describedby` pair, and a dirty
  * indicator that toggles with the field's dirty computed. Everything is
  * reactive: type into the control and the form state, dirty flag and error
- * channel all follow without any wiring on the app side.
+ * channel all follow without any wiring on the app side. Genuine DOM
+ * `input`/`change` events mark the field touched; programmatic value writes
+ * and form-side updates do not.
  *
  * ```ts
  * import { createForm, object, string } from "@orditojs/core";
@@ -148,10 +150,12 @@ let fieldSeq = 0;
  */
 function controlBinding(leaf: {
   value: { (): unknown; peek(): unknown; set(value: string): void };
+  touch?: () => void;
 }): {
   (): string;
   peek(): string;
   set(value: string): void;
+  touch(): void;
 } {
   const read = (): string => String(leaf.value() ?? "");
   const fn = (): string => read();
@@ -160,6 +164,9 @@ function controlBinding(leaf: {
     set: (value: string): void => {
       leaf.value.set(value);
     },
+    // Core's two-way binding calls this only from DOM input/change events.
+    // Keeping it on the wrapper preserves event-only touched semantics.
+    touch: (): void => leaf.touch?.(),
   });
 }
 
@@ -173,6 +180,7 @@ interface CheckboxLeaf {
   value: { (): unknown; peek(): unknown; set(value: unknown): void };
   error: { (): string | undefined };
   dirty: { (): boolean };
+  touch?: () => void;
 }
 
 /**
@@ -187,8 +195,8 @@ interface CheckboxLeaf {
  *
  * - the binding is `checked` ⇄ the field's value (a boolean), not the
  *   stringified `value` attribute of a text input;
- * - DOM → form rides a `change` listener (checkbox semantics) that writes
- *   `el.checked` straight back;
+ * - DOM → form rides a `change` listener (checkbox semantics) that touches
+ *   the field and writes `el.checked` straight back;
  * - form → DOM is one effect mirroring the value into the `checked`
  *   property (form-side flows — reset, `setValues`, server corrections —
  *   move the control, exactly like typing does for a text field).
@@ -244,7 +252,10 @@ function checkboxField(
         readonly="${presenceAttr(control.readonly)}"
         checked="${leaf.value.peek() === true ? "true" : undefined}"
         onchange="${(): void => {
-          if (box !== null) leaf.value.set(box.checked);
+          if (box !== null) {
+            leaf.touch?.();
+            leaf.value.set(box.checked);
+          }
         }}"
       />`;
       // The control template's fragment holds exactly the control, and
@@ -330,6 +341,7 @@ export function field<T extends Record<string, unknown>, K extends keyof T>(
     error: { (): string | undefined };
     dirty: { (): boolean };
     touched: { (): boolean };
+    touch?: () => void;
   };
 
   // The checkbox carries the same guarantees as the typed inputs, but its

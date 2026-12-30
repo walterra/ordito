@@ -13,8 +13,8 @@
  *    CSSOM (`element.style.cssText`) and cleared to empty declarations, so
  *    bindings survive strict-CSP hosts (same rule as `src/dom/template.ts`);
  *    `<input value=sig>` and
- *    `<textarea value=sig>` are two-way (DOM property + "input" write-back
- *    through `signal.set`).
+ *    `<textarea value=sig>` are two-way (DOM property + "input"/"change"
+ *    event write-back through `signal.set`; form value signals also touch).
  * 2. Plain function — event listener on an `on*` attribute (`onclick` ->
  *    `click`); removed on dispose. Throws elsewhere.
  * 3. TemplateResult — nested insertion; disposal cascades (disposing the
@@ -43,6 +43,7 @@
  */
 import { effect } from "../kernel/effect.ts";
 import { effectScope, type Scope } from "../kernel/scope.ts";
+import { touchFromDomEvent } from "../kernel/dom-touch.ts";
 import {
   prepareAdoption,
   takeAdoptRoot,
@@ -91,8 +92,8 @@ function isTemplateResult(value: unknown): value is TemplateResult {
 }
 
 /**
- * `<input value=sig>` / `<textarea value=sig>`: property binding + write-back.
- * Keep in sync with the same-named function in src/dom/template.ts.
+ * `<input value=sig>` / `<textarea value=sig>`: property binding + event
+ * write-back/touch. Keep in sync with src/dom/template.ts.
  */
 function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
   const writer = (source as { set?: unknown }).set;
@@ -112,12 +113,32 @@ function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
       writing = false;
     }
   });
+  let inputValue: string | undefined;
+  let inputPending = false;
   const onInput = (): void => {
-    if (!writing) set(control.value);
+    if (!writing) {
+      inputValue = control.value;
+      inputPending = true;
+      touchFromDomEvent(source);
+      set(inputValue);
+    }
+  };
+  const onChange = (): void => {
+    if (writing) return;
+    touchFromDomEvent(source);
+    // A browser commonly follows input with change. The input handler has
+    // already written that value; only a change-only/different value needs
+    // another write. Wrapper bindings can expose touch() independently.
+    if ((!inputPending || inputValue !== control.value) && String(source.peek()) !== control.value) {
+      set(control.value);
+    }
+    inputPending = false;
   };
   element.addEventListener("input", onInput);
+  element.addEventListener("change", onChange);
   scope.onDispose(() => {
     element.removeEventListener("input", onInput);
+    element.removeEventListener("change", onChange);
   });
 }
 

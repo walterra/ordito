@@ -27,6 +27,20 @@
  * survives structural edits and a removed-then-re-added shape never
  * silently clears dirtiness; only `reset()` re-snapshots.
  *
+ * ## Initial values and touched state
+ *
+ * `createForm(schema, { initialValues })` applies a form-instance baseline
+ * during construction, including nested objects and arrays. The baseline is
+ * clean (`dirty=false`, `touched=false`); validation follows the usual
+ * edit/`validateAll` rules rather than treating initialization as a user
+ * edit. `reset()` restores the supplied baseline, or the existing empty
+ * baseline when it was omitted, and clears every error channel.
+ *
+ * Scalar value signals carry an internal event-only touch hook. A genuine
+ * DOM `input` or `change` through a two-way binding touches that field;
+ * programmatic writes, playback, server updates, and initialization do not.
+ * Field APIs also expose `touch()` for explicit control wiring.
+ *
  * ## Boundary-parser interop
  *
  * `createForm(schema, { parse })` accepts a user-supplied boundary
@@ -42,6 +56,7 @@ import { computed, signal, untrack, type Computed, type Signal } from "../kernel
 import { effect, type Effect } from "../kernel/effect.ts";
 import { batch } from "../kernel/scheduler.ts";
 import { effectScope } from "../kernel/scope.ts";
+import { setDomTouch } from "../kernel/dom-touch.ts";
 import { isArraySchema, ITEM_SCHEMA, type ArraySchema, type ObjectSchema, type Schema } from "./schema.ts";
 
 /** The observable surface of a single scalar form field. */
@@ -55,6 +70,8 @@ export interface FieldApi<V> {
   readonly dirty: Computed<boolean>;
   /** True while an async validator is in flight. */
   readonly validating: Computed<boolean>;
+  /** Mark this field touched without changing its value. */
+  touch(): void;
   setServerError(message: string | undefined): void;
   setAsyncError(message: string | undefined): void;
   /** Run the field's sync validators now; resolves to the client error (if any). */
@@ -70,6 +87,8 @@ export interface ScalarItemApi<V> {
   readonly touched: Signal<boolean>;
   /** True when the value node's version differs from its snapshot at add/reset. */
   readonly dirty: Computed<boolean>;
+  /** Mark this array item touched without changing its value. */
+  touch(): void;
   setServerError(message: string | undefined): void;
   setAsyncError(message: string | undefined): void;
 }
@@ -83,6 +102,8 @@ export interface ObjectItemApi<T> {
   readonly touched: Signal<boolean>;
   /** True when any leaf under this item is dirty. */
   readonly dirty: Computed<boolean>;
+  /** Mark this item and all of its leaves touched. */
+  touch(): void;
 }
 
 /** Item handle type: scalar leaves expose `value`; structured items expose `fields`. */
@@ -115,6 +136,8 @@ export interface ArrayFieldApi<I> {
   readonly dirty: Computed<boolean>;
   /** True while any item's async validator is in flight. */
   readonly validating: Computed<boolean>;
+  /** Mark this array and all of its current items touched. */
+  touch(): void;
   /**
    * Append an item. A seeded `value` becomes the item's clean initial
    * state; either way the form becomes dirty, because a structural edit
@@ -145,6 +168,8 @@ export interface ObjectFieldApi<T> {
   readonly dirty: Computed<boolean>;
   /** True while any leaf's async validator is in flight. */
   readonly validating: Computed<boolean>;
+  /** Mark this object and all of its leaves touched. */
+  touch(): void;
   /** Run sync validation over the subtree now; resolves to the ranked error. */
   validate(): Promise<string | undefined>;
 }
@@ -201,7 +226,7 @@ export interface FormApi<T> {
   setValues(raw: unknown): boolean;
   /** `validateAll` (+ boundary pre-check when a `parse` hook was given), then fetch `url`. */
   submit(): Promise<SubmitResult<T>>;
-  /** Values back to initial; clears touched, dirty and every error channel. */
+  /** Values back to the initial baseline (empty when omitted); clears touched, dirty and errors. */
   reset(): void;
   /** Apply server field errors keyed by dotted path (`{ "tags.0": "too short" }`). */
   applyServerErrors(errors: Record<string, string>): void;
@@ -213,6 +238,14 @@ export interface FormApi<T> {
 /** Options for {@link createForm}. */
 export interface CreateFormOptions<T> {
   url: string;
+  /**
+   * Initial form-instance values and the baseline restored by `reset()`.
+   * Values are applied during construction without marking fields dirty or
+   * touched. Omitted fields retain the existing empty-value behavior.
+   * Construction establishes the baseline; subsequent edits and
+   * `validateAll()` use the normal validation rules.
+   */
+  initialValues?: Partial<T>;
   method?: string;
   /** Body encoder; defaults to the object of defined values. */
   encode?: (values: T) => unknown;
@@ -256,6 +289,10 @@ interface FormNode {
   touch(): void;
   /** Back to initial state: values, touched, channels, version snapshots. */
   reset(): void;
+  /** Re-take this node's clean baseline after initialization or reset. */
+  captureBaseline(): void;
+  /** Restore a supplied baseline without replacing stable object/array nodes. */
+  restoreBaseline(value: unknown): void;
   /** Kick every async validator in this subtree; stale runs resolve to nothing. */
   kickAsync(): Promise<void>;
   validate(): Promise<string | undefined>;
@@ -292,19 +329,42 @@ function samePath(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((seg, i) => seg === b[i]);
 }
 
-/** Build a `touched` flag that also touches every node returned by `nodes()`. */
-function propagatingTouched(nodes: () => readonly FormNode[]): Signal<boolean> {
+/**
+ * Build a writable `touched` flag that also reflects and touches descendants.
+ * The computed view tracks dynamic array parents through `track`; writes use
+ * an untracked snapshot so they cannot accidentally become dependencies.
+ */
+function propagatingTouched(
+  nodes: () => readonly FormNode[],
+  track: () => void = () => undefined,
+): Signal<boolean> {
   const inner = signal(false);
-  const node = (() => inner()) as Signal<boolean>;
-  node.peek = () => inner.peek();
+  const visible = computed(() => {
+    inner();
+    track();
+    if (inner.peek()) return true;
+    for (const n of nodes()) if (n.touched()) return true;
+    return false;
+  });
+  const node = (() => visible()) as Signal<boolean>;
+  node.peek = () => visible.peek();
   node.set = (next: boolean): void => {
-    if (Object.is(next, inner.peek())) return;
-    inner.set(next);
-    if (next) for (const n of nodes()) n.touch();
+    if (next) {
+      if (!inner.peek()) inner.set(true);
+      for (const n of nodes()) n.touch();
+    } else {
+      if (inner.peek()) inner.set(false);
+      for (const n of nodes()) n.touched.set(false);
+    }
   };
-  node.update = (fn: (previous: boolean) => boolean): void => node.set(fn(inner.peek()));
-  Object.defineProperty(node, "version", { get: () => inner.version, enumerable: true });
-  node.subscribe = (listener: () => void): (() => void) => inner.subscribe(listener);
+  node.update = (fn: (previous: boolean) => boolean): void => node.set(fn(node.peek()));
+  Object.defineProperty(node, "version", { get: () => visible.version, enumerable: true });
+  node.subscribe = (listener: () => void): (() => void) => {
+    // Initialize the computed before subscribing so a descendant write also
+    // notifies listeners that subscribed before their first tracked read.
+    visible.peek();
+    return visible.subscribe(listener);
+  };
   return node;
 }
 
@@ -331,10 +391,13 @@ class ScalarNode implements FormNode {
   });
   readonly validating = computed(() => this.inflight() > 0);
   private readonly inflight = signal(0);
+  private readonly activeValidators = new Set<symbol>();
   private readonly snapshot = signal(0);
   private readonly validator: ((value: unknown) => Promise<string | undefined>) | undefined;
   private readonly ctx: FormCtx;
   private generation = 0;
+  /** Value version produced by initialization/reset; its watcher run is silent. */
+  private baselineVersion = -1;
   private watcher: Effect | undefined;
 
   constructor(ctx: FormCtx, path: string[], schema: Schema<unknown>) {
@@ -343,10 +406,11 @@ class ScalarNode implements FormNode {
     this.schema = schema;
     this.validator = ctx.asyncValidatorFor(path[0] ?? "");
     this.value = signal(undefined);
+    setDomTouch(this.value, () => this.touch());
     this.snapshot.set(this.value.version);
     // One kernel effect per scalar leaf: on every settled value change after
-    // init, clear the stale server error, re-run sync validation, and kick
-    // the async validator.
+    // initialization, clear the stale server error, re-run sync validation,
+    // and kick the async validator. Baseline writes are explicitly silent.
     let firstRun = true;
     this.watcher = effect(() => {
       this.value(); // track
@@ -355,6 +419,15 @@ class ScalarNode implements FormNode {
         return;
       }
       if (ctx.isDisposed()) return;
+      // Initialization and reset establish a clean baseline. Their value
+      // writes must not look like edits to validation or async validators.
+      // If the application writes again before the queued effect flushes,
+      // the version differs and that real edit is validated normally.
+      if (this.baselineVersion === this.value.version) {
+        this.baselineVersion = -1;
+        return;
+      }
+      this.baselineVersion = -1;
       untrack(() => {
         this.serverError.set(undefined);
         this.clientError.set(this.syncValidateSelf());
@@ -419,6 +492,26 @@ class ScalarNode implements FormNode {
     this.snapshot.set(this.value.version);
   }
 
+  /** Establish the clean initialization/reset baseline for this leaf. */
+  captureBaseline(): void {
+    this.snapshot.set(this.value.version);
+    this.baselineVersion = this.value.version;
+    // Invalidate any validator that was running before the baseline was
+    // restored, so a stale result cannot repopulate a cleared error channel.
+    this.generation += 1;
+    this.activeValidators.clear();
+    this.inflight.set(0);
+  }
+
+  restoreBaseline(value: unknown): void {
+    this.value.set(value);
+    this.touched.set(false);
+    this.clientError.set(undefined);
+    this.asyncError.set(undefined);
+    this.serverError.set(undefined);
+    this.captureBaseline();
+  }
+
   /** Run the leaf's sync check now; resolves to the client error (if any). */
   validate(): Promise<string | undefined> {
     return Promise.resolve(this.syncValidateSelf());
@@ -432,7 +525,9 @@ class ScalarNode implements FormNode {
     const validator = this.validator;
     if (validator === undefined) return Promise.resolve(undefined);
     const run = ++this.generation;
-    this.inflight.set(this.inflight.peek() + 1);
+    const token = Symbol("ordito.async-validator");
+    this.activeValidators.add(token);
+    this.inflight.set(this.activeValidators.size);
     return (async () => {
       try {
         const message = await validator(this.value.peek());
@@ -445,7 +540,10 @@ class ScalarNode implements FormNode {
         this.asyncError.set(undefined);
         return undefined;
       } finally {
-        this.inflight.set(Math.max(0, this.inflight.peek() - 1));
+        // A reset may have cleared this run from the active set. Deleting
+        // our own token keeps a newer run's validating count accurate.
+        this.activeValidators.delete(token);
+        this.inflight.set(this.activeValidators.size);
       }
     })();
   }
@@ -512,11 +610,25 @@ class ObjectNode implements FormNode {
   }
 
   touch(): void {
-    for (const child of this.children.values()) child.touch();
+    this.touched.set(true);
   }
 
   reset(): void {
+    this.touched.set(false);
     for (const child of this.children.values()) child.reset();
+  }
+
+  captureBaseline(): void {
+    for (const child of this.children.values()) child.captureBaseline();
+  }
+
+  restoreBaseline(value: unknown): void {
+    const record =
+      typeof value === "object" && value !== null
+        ? (value as Record<string, unknown>)
+        : {};
+    this.touched.set(false);
+    for (const [key, child] of this.children) child.restoreBaseline(record[key]);
   }
 
   kickAsync(): Promise<void> {
@@ -579,7 +691,12 @@ class ArrayNode implements FormNode {
     this.ctx = ctx;
     this.path = path;
     this.itemSchema = itemSchema;
-    this.touched = propagatingTouched(() => [this, ...this.container.peek()]);
+    this.touched = propagatingTouched(
+      () => this.container.peek(),
+      () => {
+        this.container();
+      },
+    );
     this.snapshot.set(this.container.version);
   }
 
@@ -637,13 +754,40 @@ class ArrayNode implements FormNode {
   }
 
   reset(): void {
+    // Clear descendants before dropping them, including handles retained by
+    // callers, then restore the existing empty-array baseline.
+    this.touched.set(false);
     for (const item of this.container.peek()) item.disposeWatchers();
     this.container.set([]);
     this.snapshot.set(this.container.version);
     this.clientError.set(undefined);
     this.asyncError.set(undefined);
     this.serverError.set(undefined);
+  }
+
+  captureBaseline(): void {
+    this.snapshot.set(this.container.version);
+    for (const item of this.container.peek()) item.captureBaseline();
+  }
+
+  restoreBaseline(value: unknown): void {
+    const initial = Array.isArray(value) ? value : [];
+    // Clear removed items too, not only the items retained by reconciliation.
     this.touched.set(false);
+    // Reconcile rather than clear: an input bound to an existing item keeps
+    // its signal (and therefore its DOM binding) across reset. Extra items
+    // are disposed; missing baseline items are created and then restored.
+    while (this.container.peek().length > initial.length) {
+      this.removeAt(this.container.peek().length - 1);
+    }
+    while (this.container.peek().length < initial.length) this.addItem();
+    const items = this.container.peek();
+    for (let i = 0; i < initial.length; i += 1) items[i]?.restoreBaseline(initial[i]);
+    this.clientError.set(undefined);
+    this.asyncError.set(undefined);
+    this.serverError.set(undefined);
+    this.touched.set(false);
+    this.snapshot.set(this.container.version);
   }
 
   kickAsync(): Promise<void> {
@@ -715,6 +859,17 @@ function issuesByPath(issues: readonly { path: string[]; message: string }[]): R
   return out;
 }
 
+/** Keep the caller's initial object from becoming a mutable reset baseline. */
+function cloneFormValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneFormValue);
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value)) out[key] = cloneFormValue(child);
+    return out;
+  }
+  return value;
+}
+
 /**
  * `createForm(schema, opts)` — a schema-native form over the kernel graph.
  *
@@ -755,6 +910,9 @@ export function createForm<T extends Record<string, unknown>>(
     parse: parseHook,
   } = opts;
   const asyncValidators = (opts.asyncValidators ?? {}) as Record<string, ((value: unknown) => Promise<string | undefined>) | undefined>;
+  const initialValues = opts.initialValues === undefined
+    ? undefined
+    : (cloneFormValue(opts.initialValues) as Partial<T>);
 
   const scope = effectScope();
   const busy = signal(false);
@@ -783,6 +941,10 @@ export function createForm<T extends Record<string, unknown>>(
       if (node !== undefined) {
         (rootFields as Record<string, unknown>)[key] = publicApi(node);
       }
+    }
+    if (initialValues !== undefined) {
+      root.restoreBaseline(initialValues);
+      clearBaselineState(root);
     }
   });
 
@@ -817,6 +979,18 @@ export function createForm<T extends Record<string, unknown>>(
     } else if (node instanceof ArrayNode) {
       for (const item of node.items.peek()) walk(item, visit);
     }
+  }
+
+  /** Clear channels and touched flags after establishing a clean baseline. */
+  function clearBaselineState(node: FormNode): void {
+    walk(node, (target) => {
+      if (target.hasOwnChannel) {
+        target.setError("client", undefined);
+        target.setError("async", undefined);
+        target.setError("server", undefined);
+      }
+      target.touched.set(false);
+    });
   }
 
   /** Errors from the ranked channel of every channel-owning node, keyed by dotted path. */
@@ -991,7 +1165,16 @@ export function createForm<T extends Record<string, unknown>>(
 
   function reset(): void {
     batch(() => {
-      root.reset();
+      if (initialValues === undefined) {
+        root.reset();
+        // Reset is a clean baseline even without initialValues: do not let
+        // the resulting value writes kick validators and recreate errors.
+        root.captureBaseline();
+        clearBaselineState(root);
+      } else {
+        root.restoreBaseline(initialValues);
+        clearBaselineState(root);
+      }
     });
   }
 
@@ -1012,6 +1195,7 @@ export function createForm<T extends Record<string, unknown>>(
         touched: node.touched,
         dirty: node.dirty,
         validating: node.validating,
+        touch: () => node.touch(),
         addItem: (value?: unknown) => publicApi(node.addItem(value)),
         removeAt: (index: number) => node.removeAt(index),
         setServerError: (message: string | undefined) => node.setError("server", message),
@@ -1028,6 +1212,7 @@ export function createForm<T extends Record<string, unknown>>(
         touched: node.touched,
         dirty: node.dirty,
         validating: computed(() => node.anyValidating()),
+        touch: () => node.touch(),
         validate: () => node.validate(),
       };
     }
@@ -1038,6 +1223,7 @@ export function createForm<T extends Record<string, unknown>>(
       touched: scalar.touched,
       dirty: scalar.dirty,
       validating: scalar.validating,
+      touch: () => scalar.touch(),
       setServerError: (message: string | undefined) => scalar.setError("server", message),
       setAsyncError: (message: string | undefined) => scalar.setError("async", message),
       validate: () => scalar.validate(),
@@ -1056,12 +1242,7 @@ export function createForm<T extends Record<string, unknown>>(
       }
       return false;
     }),
-    touched: computed(() => {
-      for (const child of root.children.values()) {
-        if (child.touched()) return true;
-      }
-      return false;
-    }),
+    touched: computed(() => root.touched()),
     busy,
     validateAll,
     setValues,

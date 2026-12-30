@@ -40,6 +40,7 @@
 import { getAsyncContext, runWithContext } from "../kernel/async-context.ts";
 import { effect } from "../kernel/effect.ts";
 import { effectScope, type Scope } from "../kernel/scope.ts";
+import { touchFromDomEvent } from "../kernel/dom-touch.ts";
 import {
   recordParseCacheHit,
   recordParseCacheMiss,
@@ -304,7 +305,10 @@ function collectSlots(root: Node): { attrs: AttrSlot[]; texts: TextSlot[] } {
   return { attrs, texts };
 }
 
-/** `<input value=sig>` / `<textarea value=sig>`: property binding + write-back. */
+/**
+ * `<input value=sig>` / `<textarea value=sig>`: property binding + event
+ * write-back/touch. Only DOM events call the optional touch hook.
+ */
 function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
   const writer = (source as { set?: unknown }).set;
   if (typeof writer !== "function") {
@@ -323,12 +327,32 @@ function bindTwoWay(element: Element, source: Reactive, scope: Scope): void {
       writing = false;
     }
   });
+  let inputValue: string | undefined;
+  let inputPending = false;
   const onInput = (): void => {
-    if (!writing) set(control.value);
+    if (!writing) {
+      inputValue = control.value;
+      inputPending = true;
+      touchFromDomEvent(source);
+      set(inputValue);
+    }
+  };
+  const onChange = (): void => {
+    if (writing) return;
+    touchFromDomEvent(source);
+    // A browser commonly follows input with change. The input handler has
+    // already written that value; only a change-only/different value needs
+    // another write. Wrapper bindings can expose touch() independently.
+    if ((!inputPending || inputValue !== control.value) && String(source.peek()) !== control.value) {
+      set(control.value);
+    }
+    inputPending = false;
   };
   element.addEventListener("input", onInput);
+  element.addEventListener("change", onChange);
   scope.onDispose(() => {
     element.removeEventListener("input", onInput);
+    element.removeEventListener("change", onChange);
   });
 }
 
@@ -991,7 +1015,8 @@ function applyText(slot: TextSlot, values: readonly unknown[], owned: TemplateRe
  *    (`element.style.cssText`) and cleared to empty declarations, so
  *    bindings survive strict-CSP hosts (see the module docs' CSP note);
  *    `<input value=sig>` and `<textarea value=sig>` are
- *    two-way (DOM property + "input" write-back through `signal.set`).
+ *    two-way (DOM property + "input"/"change" event write-back through
+ *    `signal.set`; form value signals also touch on those events).
  * 2. Plain function — event listener on an `on*` attribute (`onclick` →
  *    `click`); removed on dispose. In text position this throws.
  * 3. TemplateResult — its nodes are inserted here; disposal cascades:
