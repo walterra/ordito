@@ -116,6 +116,7 @@ s.text();                            // "Hello world! Done" — the FULL turn, i
 
 - **Drag and drop** — `draggable()` / `dropZone()`: drag sources (payload getter or value, optional drag-handle selector) and drop targets (signal-driven highlight class, `accept` filter). Payloads travel as opaque registry tokens — never serialized — and every draggable gets a keyboard move mode (Space grabs, arrows target zones in document order, Enter commits the drop, Escape cancels), so the same move is mouse-free. All listeners are scope-managed: disposal (explicit or via the kernel scope) removes every one.
 - **Canvas surfaces** — `surface()` bindings redrawn by graph invalidation, not per-point listeners.
+- **Reactive timelines** — `timeline()` in `@orditojs/animation` provides a reactive clock with play/pause/seek/reset, looping and holds; define animations with `computed()` over `time`.
 - **Codemods** (dev tooling) — `tools/codemod` mechanically transforms React hooks to ordito primitives and flags the rest with debt markers.
 - **Graph tracing** — `startTracing()` counts effect runs per effect and DOM mutation records; assert that changing one signal wakes exactly the effects that read it.
 
@@ -157,6 +158,7 @@ pnpm workspace monorepo, released with changesets (each package published from `
 
 ```
 packages/core          @orditojs/core          — the framework (barrel + deep entry points, see below)
+packages/animation     @orditojs/animation     — reactive timeline playback (peer of core)
 packages/arrow         @orditojs/arrow         — Arrow IPC stream reader (peer of core)
 packages/icons         @orditojs/icons         — tree-shakable icon components (peer of core)
 packages/markdown      @orditojs/markdown      — first-party markdown renderer (CommonMark + GFM, sanitized)
@@ -184,7 +186,7 @@ Bundlers tree-shake the barrel (`sideEffects: false`), so the barrel import cost
 
 ## Single core instance — companions peer-depend on core
 
-Every companion package (`arrow`, `icons`, `markdown`, `testing`, `ui-components`)
+Every companion package (`animation`, `arrow`, `icons`, `markdown`, `testing`, `ui-components`)
 declares `@orditojs/core` as a **peer dependency**, range `^0.11.0`:
 
 ```

@@ -1,0 +1,52 @@
+{
+  "name": "@orditojs/animation",
+  "version": "0.0.0",
+  "description": "First-party reactive timeline playback for ordito: a zero-dependency clock with signals, computed animation derivations, looping, holds, and deterministic scheduler injection. @orditojs/core is a peer dependency (one shared kernel instance).",
+  "keywords": [
+    "animation",
+    "timeline",
+    "playback",
+    "reactive",
+    "signals",
+    "ordito"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "directory": "packages/animation",
+    "url": "git+https://github.com/walterra/ordito.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -b tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "@orditojs/core": "^0.11.0"
+  },
+  "devDependencies": {
+    "@orditojs/core": "workspace:^",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
