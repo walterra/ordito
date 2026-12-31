@@ -55,7 +55,7 @@
  */
 import { computed, signal, untrack, type Computed, type Signal } from "../kernel/signal.ts";
 import { query, type Query } from "./query.ts";
-import { table, type Table } from "./table.ts";
+import { rawTable, type Table } from "./table.ts";
 
 /** A materialized row: field name -> value. */
 export type GridRow = Record<string, unknown>;
@@ -364,14 +364,21 @@ export function createGrid(
   // The source, plus a hidden row-id column: each row's index in the
   // SOURCE table. Table columns are borrowed (only the id array is new),
   // and source indices are stable — the tables are immutable in v0.2.
-  const borrowed: Record<string, readonly unknown[]> = {};
+  // IPC numeric columns are typed views, not arrays accepted by table().
+  const borrowed: { name: string; values: ArrayLike<unknown> }[] = [];
   for (const name of source.columnNames) {
-    borrowed[name] = source.column(name).values;
+    const values = source.column(name).values;
+    if (values.length !== source.rowCount) {
+      throw new Error(
+        `ordito: ragged table — column "${name}" has ${values.length} rows, expected ${source.rowCount}`,
+      );
+    }
+    borrowed.push({ name, values });
   }
   const rowIds = new Array<number>(source.rowCount);
   for (let i = 0; i < source.rowCount; i += 1) rowIds[i] = i;
-  borrowed[idColumn] = rowIds;
-  const derived = table(borrowed);
+  borrowed.push({ name: idColumn, values: rowIds });
+  const derived = rawTable(borrowed, source.rowCount);
   const basePlan = query<GridRow>(derived);
 
   // All UI state as ordinary signals — no opaque internals.

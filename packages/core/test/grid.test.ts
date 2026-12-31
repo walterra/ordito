@@ -7,7 +7,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { table } from "../src/data/table.ts";
+import { rawTable, table } from "../src/data/table.ts";
+import { decodeTable, encodeTable } from "../src/ipc/binary.ts";
 import { createGrid, DEFAULT_ROW_ID_COLUMN, type Grid, type GridColumnDef, type GridRow } from "../src/data/grid.ts";
 import { effect } from "../src/kernel/effect.ts";
 import { batch } from "../src/kernel/scheduler.ts";
@@ -490,4 +491,32 @@ test("5,000 rows: building + sort flips are fast and windows stay lazy", () => {
   assert.equal(filtered.rows().length, 25);
   assert.equal(filtered.windowed.count(), 1000);
   assert.equal(filtered.windowed.slice(990, 1000).length, 10);
+});
+test("decoded numeric columns keep source ids through sorting, filtering and paging", () => {
+  const source = decodeTable(encodeTable(todos()));
+  assert.ok(ArrayBuffer.isView(source.column("id").values));
+  const grid = createGrid(source, TODO_DEFS);
+  grid.toggleRow(3);
+  grid.toggleSort("id");
+  grid.toggleSort("id");
+  grid.filters.done!.set((value) => value === true);
+  grid.pageSize.set(1);
+  assert.deepEqual(idsOf(grid.rows()), [3]);
+  assert.equal(grid.rows()[0]!.title, "beta");
+  assert.deepEqual(idsOf(grid.windowed.slice(0, 2)), [3, 1]);
+  assert.equal(grid.isSelected(3), true);
+});
+
+test("grid respects the bounds of a borrowed numeric view", () => {
+  const values = new Float64Array([99, 2.5, 1.5, 88]).subarray(1, 3);
+  const source = rawTable([{ name: "n", values }], 2);
+  const grid = createGrid(source, [{ id: "n" }]);
+  grid.toggleSort("n");
+  assert.deepEqual(grid.rows().map((row) => row.n), [1.5, 2.5]);
+  assert.deepEqual(idsOf(grid.rows()), [1, 0]);
+});
+
+test("grid rejects borrowed columns that disagree with the source row count", () => {
+  const source = { ...table({ n: [1] }), rowCount: 2 };
+  assert.throws(() => createGrid(source, [{ id: "n" }]), /ragged table/);
 });
