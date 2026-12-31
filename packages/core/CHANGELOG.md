@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.4
+
+### Patch Changes
+
+- [#161](https://github.com/walterra/ordito/pull/161) [`d6761ac`](https://github.com/walterra/ordito/commit/d6761ace132b7b5e06f0158f589bf2491a9bb6b3) - fix(core): include the README and license in the next published npm package
+
+  The README was added after 0.11.3 was published, so the existing npm tarball has no README. This patch release includes it, preserves the MIT license in the package, and adds a packaging guard.
+
 ## 0.11.3
 
 ### Patch Changes
