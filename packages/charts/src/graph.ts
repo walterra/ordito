@@ -6,7 +6,7 @@
  * individual fields may be signals or computeds so highlighting, labels, and
  * pulse geometry can update reactively through ordito's bindings.
  */
-import type { TemplateResult } from "@orditojs/core";
+import { computed, type TemplateResult } from "@orditojs/core";
 import { svgPart, svgRoot } from "./svg.ts";
 import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
 
@@ -118,6 +118,53 @@ const DEFAULT_NODE_HEIGHT = 76;
 const DEFAULT_PADDING = 14;
 const DEFAULT_LINE_HEIGHT = 13;
 
+interface ReactiveValue {
+	(): unknown;
+	peek(): unknown;
+}
+
+function isReactive(value: unknown): value is ReactiveValue {
+	return typeof value === "function" && typeof (value as { peek?: unknown }).peek === "function";
+}
+
+function activeValue(value: unknown, inactive: unknown, active: unknown): unknown {
+	if (isReactive(value)) {
+		return computed(() => (value() ? active : inactive));
+	}
+	return value ? active : inactive;
+}
+
+interface GraphPalette {
+	nodeFill: string;
+	nodeStroke: string;
+	nodeActiveFill: string;
+	nodeActiveStroke: string;
+	text: string;
+	mutedText: string;
+	activeText: string;
+	edge: string;
+	edgeActive: string;
+	pulseFill: string;
+	pulseStroke: string;
+}
+
+function makePalette(theme: ChartTheme): GraphPalette {
+	const accent = theme.series(0);
+	return {
+		nodeFill: theme.surface(),
+		nodeStroke: theme.border(),
+		nodeActiveFill: `color-mix(in srgb, ${accent} 18%, transparent)`,
+		nodeActiveStroke: accent,
+		text: theme.ink(),
+		mutedText: theme.ink(0.65),
+		activeText: accent,
+		edge: theme.grid(),
+		edgeActive: accent,
+		pulseFill: accent,
+		pulseStroke: theme.surface(),
+	};
+}
+
 const DEFAULT_CLASSES: Required<GraphChartClasses> = {
 	node: "ordito-graph-node",
 	edgeGroup: "ordito-graph-edges",
@@ -178,19 +225,27 @@ function edgeGeometry(
 	};
 }
 
-function renderNode(node: GraphNode, classes: Required<GraphChartClasses>): TemplateResult {
+function renderNode(
+	node: GraphNode,
+	classes: Required<GraphChartClasses>,
+	palette: GraphPalette,
+): TemplateResult {
 	const width = node.width ?? DEFAULT_NODE_WIDTH;
 	const height = node.height ?? DEFAULT_NODE_HEIGHT;
 	const lines = node.lines ?? [];
 	const valueOffsetY = node.valueOffsetY ?? 64;
 	const lineHeight = node.lineHeight ?? DEFAULT_LINE_HEIGHT;
+	const fill = activeValue(node.active, palette.nodeFill, palette.nodeActiveFill);
+	const stroke = activeValue(node.active, palette.nodeStroke, palette.nodeActiveStroke);
+	const titleFill = activeValue(node.active, palette.text, palette.activeText);
+	const mutedFill = activeValue(node.active, palette.mutedText, palette.activeText);
 	const lineParts = lines.map((line, index) =>
-		svgPart`<text class=${classes.value} x=${node.x + DEFAULT_PADDING} y=${node.y + valueOffsetY + index * lineHeight}>${line}</text>`,
+		svgPart`<text class=${classes.value} x=${node.x + DEFAULT_PADDING} y=${node.y + valueOffsetY + index * lineHeight} fill=${mutedFill} font-size="9">${line}</text>`,
 	);
 	return svgPart`<g class=${classNames(classes.node, node.class)} data-active=${node.active}>
-		<rect x=${node.x} y=${node.y} width=${width} height=${height} rx=${node.radius ?? 5}></rect>
-		<text class=${classes.kicker} x=${node.x + DEFAULT_PADDING} y=${node.y + 21}>${node.kicker ?? ""}</text>
-		<text class=${classes.title} x=${node.x + DEFAULT_PADDING} y=${node.y + 45}>${node.label ?? node.id}</text>
+		<rect x=${node.x} y=${node.y} width=${width} height=${height} rx=${node.radius ?? 5} fill=${fill} stroke=${stroke} stroke-width="1"></rect>
+		<text class=${classes.kicker} x=${node.x + DEFAULT_PADDING} y=${node.y + 21} fill=${mutedFill} font-size="8" font-weight="500" letter-spacing="0.08em">${node.kicker ?? ""}</text>
+		<text class=${classes.title} x=${node.x + DEFAULT_PADDING} y=${node.y + 45} fill=${titleFill} font-size="18" font-weight="500">${node.label ?? node.id}</text>
 		${lineParts}
 	</g>`;
 }
@@ -212,23 +267,31 @@ export function graphChart(options: GraphChartOptions): TemplateResult {
 		...DEFAULT_CLASSES,
 		...options.classes,
 	};
+	const theme = options.theme ?? autoTheme();
+	const palette = makePalette(theme);
 	const edges = options.edges ?? [];
 	const geometries = edges.map((edge) => edgeGeometry(edge, nodesById));
-	const edgeParts = edges.map((edge, index) =>
-		svgPart`<path class=${classNames(classes.edge, edge.class)} data-active=${edge.active} d=${geometries[index]!.path}></path>`,
-	);
+	const edgeParts = edges.map((edge, index) => {
+		const stroke = activeValue(edge.active, palette.edge, palette.edgeActive);
+		const strokeWidth = activeValue(edge.active, "1.2", "1.7");
+		return svgPart`<path class=${classNames(classes.edge, edge.class)} data-active=${edge.active} d=${geometries[index]!.path} fill="none" stroke=${stroke} stroke-width=${strokeWidth}></path>`;
+	});
 	const labelParts = edges.map((edge, index) => {
 		if (edge.label === undefined || edge.label === null) return "";
 		const geometry = geometries[index]!;
-		return svgPart`<text class=${classNames(classes.edgeLabel, edge.labelClass)} x=${geometry.labelX} y=${geometry.labelY} text-anchor=${edge.labelAnchor ?? "start"}>${edge.label}</text>`;
+		const fill = activeValue(edge.active, palette.mutedText, palette.activeText);
+		return svgPart`<text class=${classNames(classes.edgeLabel, edge.labelClass)} x=${geometry.labelX} y=${geometry.labelY} text-anchor=${edge.labelAnchor ?? "start"} fill=${fill} font-size="8" paint-order="stroke" stroke=${palette.pulseStroke} stroke-width="4" stroke-linejoin="round">${edge.label}</text>`;
 	});
-	const nodeParts = options.nodes.map((node) => renderNode(node, classes));
+	const nodeParts = options.nodes.map((node) => renderNode(node, classes, palette));
 	const pulse = options.pulse === undefined ? "" : svgPart`<circle
 		class=${classNames(classes.pulse, options.pulse.class)}
 		cx=${options.pulse.x}
 		cy=${options.pulse.y}
 		r=${options.pulse.radius ?? 4}
 		opacity=${options.pulse.opacity ?? 1}
+		fill=${palette.pulseFill}
+		stroke=${palette.pulseStroke}
+		stroke-width="2"
 		aria-hidden="true"
 	></circle>`;
 	const title = options.title === undefined ? "" : svgPart`<title id=${options.titleId}>${options.title}</title>`;
@@ -237,7 +300,6 @@ export function graphChart(options: GraphChartOptions): TemplateResult {
 		: svgPart`<desc id=${options.descriptionId}>${options.description}</desc>`;
 	const width = options.width ?? 600;
 	const height = options.height ?? 400;
-	const theme = options.theme ?? autoTheme();
 
 	return svgRoot`<svg
 		viewBox=${options.viewBox ?? `0 0 ${width} ${height}`}

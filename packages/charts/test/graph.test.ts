@@ -133,6 +133,35 @@ test("graphChart composes inside an HTML template with SVG namespace and disposa
 	assert.equal(svg.querySelector(".ordito-graph-node-title")?.textContent, "after");
 });
 
+test("graphChart provides theme-aware default styling and active states", async (t) => {
+	setupDom();
+	const active = signal(false);
+	const res = graphChart({
+		nodes: [{ id: "a", x: 0, y: 0, label: "A", active }],
+		edges: [{ from: "a", to: "a", active }],
+		pulse: { x: 1, y: 2 },
+		theme: tokenTheme({ accents: ["#123456"], surface: "#101010", border: "#222222", ink: "#eeeeee" }),
+	});
+	const host = document.createElement("div");
+	mount(res, host);
+	t.after(() => res.dispose());
+
+	const rect = host.querySelector("rect")!;
+	const path = host.querySelector("path")!;
+	const title = host.querySelector(".ordito-graph-node-title")!;
+	assert.equal(rect.getAttribute("fill"), "var(--ordito-chart-surface, #101010)");
+	assert.equal(rect.getAttribute("stroke"), "var(--ordito-chart-border, #222222)");
+	assert.equal(path.getAttribute("stroke"), "rgba(127,127,127,0.18)");
+	assert.equal(title.getAttribute("fill"), "var(--ordito-chart-ink, currentColor)");
+
+	active.set(true);
+	await settle();
+	assert.match(rect.getAttribute("fill")!, /color-mix/);
+	assert.equal(rect.getAttribute("stroke"), "var(--ordito-chart-accent-0, #123456)");
+	assert.equal(path.getAttribute("stroke"), "var(--ordito-chart-accent-0, #123456)");
+	assert.equal(title.getAttribute("fill"), "var(--ordito-chart-accent-0, #123456)");
+});
+
 test("graphChart validates node ids and edge references", () => {
 	assert.throws(
 		() => graphChart({ nodes: [{ id: "a", x: 0, y: 0 }, { id: "a", x: 1, y: 1 }] }),

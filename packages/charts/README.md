@@ -199,9 +199,13 @@ graphChart({
 });
 ```
 
-`graphChart` also supports `title`/`description`, `ariaLabelledBy`, `class`/`style`,
-and `classes` hooks for host styling. Graph layout and clustering algorithms are
-intentionally deferred; this increment covers manual rendering only.
+`graphChart` includes theme-aware default styling for node surfaces, borders,
+text, edges, labels, pulse, and active states. `autoTheme()` works out of the
+box; `tokenTheme()` customizes the palette. Styling is emitted as SVG presentation
+attributes so host CSS can override it. `title`/`description`, `ariaLabelledBy`,
+`class`/`style`, per-item classes, and `classes` hooks are available for custom
+host styling. Graph layout and clustering algorithms are intentionally deferred;
+this increment covers manual rendering only.
 
 ## Interaction
 
