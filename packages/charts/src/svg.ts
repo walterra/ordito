@@ -47,7 +47,11 @@ const wrappedCache = new WeakMap<TemplateStringsArray, TemplateStringsArray>();
 function wrapSvg(strings: TemplateStringsArray): TemplateStringsArray {
 	let wrapped = wrappedCache.get(strings);
 	if (wrapped === undefined) {
-		const parts: string[] = [`<svg>${strings[0] ?? ""}`, ...strings.slice(1), `</svg>`];
+		const parts: string[] = [`<svg>${strings[0] ?? ""}`, ...strings.slice(1)];
+		// Append the closing tag to the final segment, preserving the template's
+		// arity. Adding it as another segment would make `html` read an extra,
+		// undefined interpolation value.
+		parts[parts.length - 1] = `${parts[parts.length - 1] ?? ""}</svg>`;
 		// A TemplateStringsArray-shaped array: `html` reads indices and length only.
 		const frozen = parts as unknown as TemplateStringsArray;
 		Object.defineProperty(frozen, "raw", { value: frozen });
