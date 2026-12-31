@@ -1,6 +1,6 @@
 # ordito documentation
 
-ordito is **one reactive graph from server cache to pixel**: fine-grained state, keyed async resources, schema-native forms, and a zero-vDOM tagged-template runtime. The monorepo contains `@orditojs/core` and companion packages for data transport, charts, icons, markdown, React interop, testing, and UI components.
+ordito is **one reactive graph from server cache to pixel**: fine-grained state, keyed async resources, schema-native forms, and a zero-vDOM tagged-template runtime. The monorepo contains `@orditojs/core` and companion packages for animation, data transport, charts, icons, markdown, React interop, testing, and UI components.
 
 ## Guides
 

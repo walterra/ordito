@@ -117,3 +117,5 @@ hydrate(root: Element, component: () => TemplateResult): () => void;
 ## Companion APIs
 
 Companion package APIs are documented in their npm-facing READMEs, linked from [Packages](packages.md). The package manifests contain the corresponding export maps.
+
+For `@orditojs/animation`, see the [timeline README](../packages/animation/README.md) for the `timeline()` options, reactive `time`/`playing`/`cycle` values, playback controls, and scheduler injection contract.

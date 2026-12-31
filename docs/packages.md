@@ -5,6 +5,7 @@ The pnpm workspace contains `@orditojs/core` and the following companion package
 | Package | Purpose | npm-facing README |
 | --- | --- | --- |
 | `@orditojs/core` | Reactive kernel, resources, forms, templates, data, SSR, streaming, and testing primitives. | [README](../packages/core/README.md) |
+| `@orditojs/animation` | Reactive timeline playback with looping, holds, playback controls, and deterministic scheduler injection. | [README](../packages/animation/README.md) |
 | `@orditojs/arrow` | Arrow IPC stream reader that decodes into ordito tables. | [README](../packages/arrow/README.md) |
 | `@orditojs/charts` | Reactive SVG charts from columnar data, including chart primitives and crossfiltering. | [README](../packages/charts/README.md) |
 | `@orditojs/icons` | Tree-shakable icon components with per-set and per-icon imports. | [README](../packages/icons/README.md) |
@@ -19,7 +20,7 @@ The pnpm workspace contains `@orditojs/core` and the following companion package
 
 ## Dependency notes
 
-- Core has no runtime dependencies.
+- Core has no runtime dependencies. `@orditojs/animation` also has no third-party runtime dependencies; core is its peer dependency.
 - `@orditojs/markdown` declares the unified/remark/rehype runtime stack, and `@orditojs/testing` declares `@testing-library/dom`. Their READMEs explain these maintainer-approved exceptions to the core zero-dependency rule.
 - `@orditojs/react-adapter` also declares React as a peer dependency.
 

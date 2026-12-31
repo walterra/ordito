@@ -34,7 +34,7 @@ import { type ReleaseType, inc, satisfies } from "semver";
 // packages/core/test -> repo root
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-const COMPANIONS = ["arrow", "icons", "markdown", "testing", "ui-components"] as const;
+const COMPANIONS = ["animation", "arrow", "icons", "markdown", "testing", "ui-components"] as const;
 
 const BUMP_RANK: Record<string, number> = { patch: 0, minor: 1, major: 2 };
 
