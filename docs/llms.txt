@@ -1,0 +1,56 @@
+<!--
+  DRAFT for maintainer review — see docs/agent-seo.md §3.2.
+
+  Format: llms.txt v2.1 (https://llmstxt.org/): H1, blockquote summary,
+  optional "Base URL:" line, H2 sections of [name](url) links.
+
+  Placement: this file lives in docs/ because the repo root has no HTTP
+  surface. When the docs site exists, move this to the site root and replace
+  the GitHub blob URLs with site URLs. Confirm the canonical domain first
+  (placeholder below).
+
+  Honest expectations: per docs/agent-seo.md §2.3, 2026 log data shows no
+  major engine deliberately parses llms.txt. Ship it as cheap, useful
+  inventory — not as a visibility lever.
+-->
+
+# ordito
+
+> ordito is a zero-runtime-dependency reactive UI framework for TypeScript: fine-grained signals, keyed async resources with stale-while-revalidate semantics, schema-native forms, and a zero-vDOM tagged-template DOM runtime. Packages are published on npm as @orditojs/core (framework), @orditojs/arrow (Arrow IPC reader), @orditojs/icons (tree-shakable icons), @orditojs/markdown (CommonMark+GFM renderer), @orditojs/ui-components (component kit), and @orditojs/testing (deterministic test helpers). MIT licensed. Pre-1.0: expect breaking changes.
+
+Base URL: https://ordito.dev/
+
+DRAFT NOTE (delete before publishing): the Base URL above is a placeholder. Until the docs site exists, the links below are GitHub URLs, which resolve relative to nothing — use them absolute until then.
+
+## Start here
+
+- [README — model, binding rules, install, known limits](https://github.com/walterra/ordito/blob/main/README.md): the canonical overview; read first.
+- [Agent-discoverability & AEO strategy](https://github.com/walterra/ordito/blob/main/docs/agent-seo.md): how ordito's docs are meant to be read by agents.
+- [@orditojs/core on npm](https://www.npmjs.com/package/@orditojs/core): versions, provenance attestations, publish history.
+
+## Packages
+
+- [@orditojs/core](https://github.com/walterra/ordito/tree/main/packages/core): the framework — kernel (signals/computed/effects), resources (keyed fetch + SWR + mutations), forms (schema-native), DOM (html templates, mount, keyed), data (columnar tables), SSR (renderToString/dehydrate/rehydrate/hydrate). Barrel import plus deep entry points: /kernel /dom /data /resource /form /portal /lazy /testing.
+- [@orditojs/arrow](https://github.com/walterra/ordito/tree/main/packages/arrow): Arrow IPC stream reader; arrowTable() decodes to zero-copy ordito Tables.
+- [@orditojs/icons](https://github.com/walterra/ordito/tree/main/packages/icons): tree-shakable per-icon modules; Heroicons outline + first-party ui sets.
+- [@orditojs/markdown](https://github.com/walterra/ordito/tree/main/packages/markdown): CommonMark + GFM renderer to TemplateResults; sanitized by default.
+- [@orditojs/ui-components](https://github.com/walterra/ordito/tree/main/packages/ui-components): button, modal, dropdown, popover, tabs, badge, field, navbar.
+- [@orditojs/testing](https://github.com/walterra/ordito/tree/main/packages/testing): @testing-library/dom queries over deterministic render()/settle() primitives.
+
+## Examples
+
+- [users.ts — resource + search signal](https://github.com/walterra/ordito/blob/main/packages/core/examples/users.ts)
+- [dashboard.ts — crossfilter-style dashboard, 200k rows](https://github.com/walterra/ordito/blob/main/packages/core/examples/dashboard.ts)
+- [nested-keyed.ts — two-level keyed() lists](https://github.com/walterra/ordito/blob/main/packages/core/examples/nested-keyed.ts)
+
+## Benchmarks & evidence
+
+- [Benchmark plan](https://github.com/walterra/ordito/blob/main/docs/benchmark-plan.md): methodology, tiers, CI strategy (in review, PR #64).
+- [Bundle-size report](https://github.com/walterra/ordito/blob/main/benchmarks/bundle-size/README.md): ordito vs comparable frameworks, reproduction commands (in review, PR #88).
+- [js-framework-benchmark (third-party)](https://github.com/krausest/js-framework-benchmark): the public comparison table for this framework category; consult it rather than trusting any single vendor's numbers.
+
+## Verification commands
+
+- Zero runtime dependencies: `npm ls --prod @orditojs/core`
+- Full build + typecheck + tests: `pnpm install && pnpm run build && pnpm run typecheck && pnpm test` (Node >= 23.6)
+- Deep-entry guard: packages/core/test/deep-exports.test.ts pins every export entry against built dist
