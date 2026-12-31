@@ -81,6 +81,20 @@ test("svgPart keeps the namespace and stays reactive after extraction", async (t
 	t.after(() => res.dispose());
 });
 
+test("svgPart preserves interpolation arity without undefined text", async (t) => {
+	setupDom();
+	const value = signal("ok");
+	const piece = svgPart`<text>${value}</text>`;
+	const res = svgRoot`<svg>${piece}</svg>`;
+	const host = document.createElement("div");
+	mount(res, host);
+	t.after(() => res.dispose());
+	assert.equal(host.textContent, "ok");
+	value.set("updated");
+	await settle();
+	assert.equal(host.textContent, "updated");
+});
+
 test("svgPart pieces dispose with the owning template", (t) => {
 	setupDom();
 	let disposed = false;

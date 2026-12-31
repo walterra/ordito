@@ -1,8 +1,9 @@
 /**
  * @orditojs/charts — first-party, zero-dependency charting for ordito.
  *
- * Reactive SVG charts from columnar data. The SVG strategy (and why it is
- * needed at all) is documented in src/svg.ts; theming layers in src/theme.ts.
+ * Reactive SVG charts and manually positioned node/edge graphs. The SVG
+ * strategy (and why it is needed at all) is documented in src/svg.ts;
+ * theming layers in src/theme.ts.
  */
 
 // SVG foundation
@@ -102,6 +103,16 @@ export {
 	type GeoFeature,
 	type GeoData,
 } from "./map.ts";
+
+// Manual node/edge graph rendering
+export {
+	graphChart,
+	type GraphNode,
+	type GraphEdge,
+	type GraphPulse,
+	type GraphChartClasses,
+	type GraphChartOptions,
+} from "./graph.ts";
 
 // Data model
 export type { Cell, ChartData, Column, LooseFormat } from "./types.ts";

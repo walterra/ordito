@@ -33,12 +33,16 @@ The full CI gate (`.github/workflows/ci.yml`) is build → typecheck → test.
 
 1. **`@orditojs/core` ships with zero runtime dependencies.** The kernel is
    first-party code, always — new functionality comes from core's own code.
-   **Adding a runtime dependency to any package requires explicit human
-   (maintainer) approval.** Companions that carry declared runtime deps do so
-   under that approval and must say why in their README: `@orditojs/markdown`
-   (the unified/remark/rehype stack — a CommonMark+GFM parser is not worth
-   hand-rolling), `@orditojs/testing` (`@testing-library/dom`). Dev-only deps
-   (typescript, jsdom, @types/*) are always acceptable without sign-off.
+   **Adding a third-party runtime dependency to any package requires explicit
+   human (maintainer) approval.** First-party `@orditojs/*` workspace
+   dependencies are allowed, but must be declared explicitly and follow the
+   peer-range and single-instance rules below. `@orditojs/core` itself must
+   still ship with zero runtime dependencies. Companions that carry declared
+   third-party runtime deps do so under that approval and must say why in their
+   README: `@orditojs/markdown` (the unified/remark/rehype stack — a
+   CommonMark+GFM parser is not worth hand-rolling), `@orditojs/testing`
+   (`@testing-library/dom`). Dev-only deps (typescript, jsdom, @types/*) are
+   always acceptable without sign-off.
 2. **Pre-1.0: never bump any package to 1.0.0, and never emit a major
    changeset.** Patch and minor only.
 3. **Peer ranges are strict-to-current-minor.** Companions declare

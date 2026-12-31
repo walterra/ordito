@@ -175,6 +175,38 @@ mapChart({
   dimension can key on.
 - Features with no joined value stay neutral; the ramp never invents a zero.
 
+### `graphChart` — manually positioned nodes and edges
+
+Render a reactive node/edge graph without adding a layout algorithm. Node
+positions and dimensions are caller-supplied; an edge can use an explicit SVG
+`path` or reference `from`/`to` node ids for a straight center-to-center line.
+Node and edge collections are static, while individual labels, lines, active
+states, and pulse fields may be signals or computeds. `valueOffsetY` and
+`lineHeight` customize secondary-line placement.
+
+```ts
+graphChart({
+  viewBox: "0 0 560 330",
+  title: "How Ordito turns a signal into a DOM update",
+  nodes: [
+    { id: "signal", x: 22, y: 92, kicker: "01 · STATE", label: "signal", lines: [signalValue], active: signalActive },
+    { id: "computed", x: 209, y: 42, label: "computed", active: computedActive },
+  ],
+  edges: [
+    { from: "signal", to: "computed", path: "M164 112 C184 112 187 80 209 80", label: "set", labelX: 177, labelY: 91, active: edgeActive },
+  ],
+  pulse: { x: pulseX, y: pulseY, opacity: pulseOpacity },
+});
+```
+
+`graphChart` includes theme-aware default styling for node surfaces, borders,
+text, edges, labels, pulse, and active states. `autoTheme()` works out of the
+box; `tokenTheme()` customizes the palette. Styling is emitted as SVG presentation
+attributes so host CSS can override it. `title`/`description`, `ariaLabelledBy`,
+`class`/`style`, per-item classes, and `classes` hooks are available for custom
+host styling. Graph layout and clustering algorithms are intentionally deferred;
+this increment covers manual rendering only.
+
 ## Interaction
 
 Charts render as plain SVG; interaction is composed from two small pieces.
@@ -304,6 +336,8 @@ SVG inside itself, in two moves, both proven by tests:
   formatters matching producer `format` objects.
 - `mapProjection()`, `mapFeatures()` — zero-dependency Web Mercator
   fit-to-bounds projection with `invert()`, or pre-projected passthrough.
+- `graphChart()` — reactive SVG rendering for manually positioned nodes and
+  edges, with optional labels and pulse geometry.
 
 ## Roadmap (deliberately deferred)
 
@@ -314,6 +348,8 @@ rework):
 - Map base layers — deliberately absent: geography belongs to the consumer.
 - Server-side rendering of chart views (`renderToString`); the reactive
   mounts need a DOM host.
+- Graph layout and clustering algorithms — deferred to a separate graph
+  algorithms package; `graphChart` currently accepts manual placement only.
 
 ## License
 
