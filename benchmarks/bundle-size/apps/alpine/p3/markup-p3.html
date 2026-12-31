@@ -1,0 +1,18 @@
+<div x-data="{ items: Array.from({ length: 10 }, (_, i) => ({ id: i, done: i % 2 === 0 })),
+              view: 'list',
+              get doneCount() { return this.items.filter(it => it.done).length; },
+              get remaining() { return this.items.length - this.doneCount; },
+              toggle(id) { const it = this.items.find(x => x.id === id); if (it) it.done = !it.done; } }">
+  <nav>
+    <button @click="view = 'list'">list</button>
+    <button @click="view = 'stats'">stats</button>
+    <button @click="view = 'about'">about</button>
+  </nav>
+  <p x-show="view === 'stats'">done: <span x-text="doneCount"></span> — remaining: <span x-text="remaining"></span></p>
+  <p x-show="view === 'about'">about: a tiny store demo.</p>
+  <ul x-show="view === 'list'">
+    <template x-for="it in items" :key="it.id">
+      <li @click="toggle(it.id)"><span x-text="(it.done ? '✔ ' : '') + 'item ' + it.id"></span></li>
+    </template>
+  </ul>
+</div>

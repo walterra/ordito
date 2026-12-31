@@ -1,0 +1,11 @@
+<div x-data="{ rows: Array.from({ length: 1000 }, (_, i) => ({ id: i, label: 'row ' + i, value: 0 })),
+              add() { const id = this.rows.length ? this.rows[this.rows.length - 1].id + 1 : 0; this.rows.push({ id, label: 'row ' + id, value: 0 }); },
+              update() { if (this.rows[0]) this.rows[0].value++; },
+              remove() { this.rows.shift(); } }">
+  <button @click="add()">add</button><button @click="update()">update</button><button @click="remove()">remove</button>
+  <table><tbody>
+    <template x-for="r in rows" :key="r.id">
+      <tr><td x-text="r.id"></td><td x-text="r.label"></td><td x-text="r.value"></td></tr>
+    </template>
+  </tbody></table>
+</div>
