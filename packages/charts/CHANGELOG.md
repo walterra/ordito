@@ -1,5 +1,13 @@
 # @orditojs/charts
 
+## 0.2.0
+
+### Minor Changes
+
+- [#170](https://github.com/walterra/ordito/pull/170) [`dc84cb3`](https://github.com/walterra/ordito/commit/dc84cb3789f5fbfbcb6a01007a3071f95b4e6b03) - feat(charts): add manually positioned node/edge graph rendering
+
+  Add `graphChart` for reactive SVG graphs with caller-supplied node positions, explicit or boundary-routed inferred edges, offset labels, pulse geometry, accessibility text, theme-aware default styling, and class/theme hooks. Also fix `svgPart` wrapper interpolation arity so composed SVG fragments do not emit `undefined` text. Graph layout and clustering algorithms remain deferred.
+
 ## 0.1.0
 
 ### Minor Changes
