@@ -72,7 +72,31 @@ test("graphChart infers straight edges from manual node positions", (t) => {
 		edges: [{ from: "a", to: "b" }],
 	});
 	t.after(() => res.dispose());
-	assert.equal(res.fragment.querySelector("path")?.getAttribute("d"), "M10 10 L110 110");
+	assert.equal(res.fragment.querySelector("path")?.getAttribute("d"), "M20 20 L100 100");
+});
+
+test("graphChart routes inferred edges between node boundaries and offsets labels", (t) => {
+	setupDom();
+	const res = graphChart({
+		nodes: [
+			{ id: "a", x: 20, y: 20, width: 142, height: 76 },
+			{ id: "b", x: 180, y: 80, width: 142, height: 76 },
+		],
+		edges: [{ from: "a", to: "b", label: "edge" }],
+	});
+	t.after(() => res.dispose());
+
+	const path = res.fragment.querySelector("path")!;
+	const [startX, startY, endX, endY] = path.getAttribute("d")!.match(/-?\d+(?:\.\d+)?/g)!.map(Number) as [number, number, number, number];
+	assert.ok(Math.abs(startX - 162) < 1e-9, "starts on A's right boundary");
+	assert.ok(Math.abs(startY - 84.625) < 1e-9);
+	assert.ok(Math.abs(endX - 180) < 1e-9, "ends on B's left boundary");
+	assert.ok(Math.abs(endY - 91.375) < 1e-9);
+
+	const label = res.fragment.querySelector("g.ordito-graph-edge-labels text")!;
+	assert.equal(label.getAttribute("text-anchor"), "middle");
+	assert.ok(Number(label.getAttribute("x")) > (startX + endX) / 2);
+	assert.ok(Number(label.getAttribute("y")) < (startY + endY) / 2);
 });
 
 test("graphChart updates reactive node, edge, label, and pulse bindings", async (t) => {

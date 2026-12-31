@@ -179,7 +179,7 @@ mapChart({
 
 Render a reactive node/edge graph without adding a layout algorithm. Node
 positions and dimensions are caller-supplied; an edge can use an explicit SVG
-`path` or reference `from`/`to` node ids for a straight center-to-center line.
+`path` or reference `from`/`to` node ids for a straight boundary-to-boundary line. Automatically positioned labels are offset perpendicular to inferred edges; use `labelOffset`, `labelX`/`labelY`, or an explicit `path` for custom routing and placement.
 Node and edge collections are static, while individual labels, lines, active
 states, and pulse fields may be signals or computeds. `valueOffsetY` and
 `lineHeight` customize secondary-line placement.

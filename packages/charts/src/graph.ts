@@ -47,10 +47,12 @@ export interface GraphEdge {
 	path?: string;
 	/** Optional edge label. May be reactive. */
 	label?: unknown;
-	/** Label position; defaults to the midpoint of the connected nodes. */
+	/** Label position; defaults to the midpoint of the connected node boundaries. */
 	labelX?: number;
 	labelY?: number;
 	labelAnchor?: "start" | "middle" | "end";
+	/** Perpendicular offset for automatically positioned labels. Defaults to 10 for inferred edges and 0 for explicit paths. */
+	labelOffset?: number;
 	/** Active state for the path's `data-active` attribute; may be reactive. */
 	active?: unknown;
 	/** Additional class on the path. */
@@ -182,11 +184,30 @@ function classNames(...values: Array<string | undefined>): string | undefined {
 	return result || undefined;
 }
 
-function center(node: GraphNode): { x: number; y: number } {
+function nodeSize(node: GraphNode): { width: number; height: number } {
 	return {
-		x: node.x + (node.width ?? DEFAULT_NODE_WIDTH) / 2,
-		y: node.y + (node.height ?? DEFAULT_NODE_HEIGHT) / 2,
+		width: Math.max(0, node.width ?? DEFAULT_NODE_WIDTH),
+		height: Math.max(0, node.height ?? DEFAULT_NODE_HEIGHT),
 	};
+}
+
+function center(node: GraphNode): { x: number; y: number } {
+	const { width, height } = nodeSize(node);
+	return { x: node.x + width / 2, y: node.y + height / 2 };
+}
+
+/** Intersect the ray from a node center toward another point with its rectangle boundary. */
+function boundaryPoint(node: GraphNode, toward: { x: number; y: number }): { x: number; y: number } {
+	const c = center(node);
+	const dx = toward.x - c.x;
+	const dy = toward.y - c.y;
+	if (dx === 0 && dy === 0) return c;
+	const { width, height } = nodeSize(node);
+	const scaleX = dx === 0 ? Infinity : width / 2 / Math.abs(dx);
+	const scaleY = dy === 0 ? Infinity : height / 2 / Math.abs(dy);
+	const scale = Math.min(scaleX, scaleY);
+	if (!Number.isFinite(scale)) return c;
+	return { x: c.x + dx * scale, y: c.y + dy * scale };
 }
 
 function edgeGeometry(
@@ -210,18 +231,26 @@ function edgeGeometry(
 
 	const fromCenter = from === undefined ? undefined : center(from);
 	const toCenter = to === undefined ? undefined : center(to);
-	const path = edge.path ??
-		`M${fromCenter!.x} ${fromCenter!.y} L${toCenter!.x} ${toCenter!.y}`;
+	const start = fromCenter !== undefined && toCenter !== undefined
+		? boundaryPoint(from!, toCenter)
+		: fromCenter;
+	const end = fromCenter !== undefined && toCenter !== undefined
+		? boundaryPoint(to!, fromCenter)
+		: toCenter;
+	const path = edge.path ?? `M${start!.x} ${start!.y} L${end!.x} ${end!.y}`;
+	const midpoint = start !== undefined && end !== undefined
+		? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
+		: { x: 0, y: 0 };
+	const dx = start !== undefined && end !== undefined ? end.x - start.x : 0;
+	const dy = start !== undefined && end !== undefined ? end.y - start.y : 0;
+	const length = Math.hypot(dx, dy);
+	const offset = edge.labelOffset ?? (edge.path === undefined ? 10 : 0);
+	const normalX = length === 0 ? 0 : dy / length;
+	const normalY = length === 0 ? 0 : -dx / length;
 	return {
 		path,
-		labelX: edge.labelX ??
-			(fromCenter !== undefined && toCenter !== undefined
-				? (fromCenter.x + toCenter.x) / 2
-				: 0),
-		labelY: edge.labelY ??
-			(fromCenter !== undefined && toCenter !== undefined
-				? (fromCenter.y + toCenter.y) / 2
-				: 0),
+		labelX: edge.labelX ?? midpoint.x + normalX * offset,
+		labelY: edge.labelY ?? midpoint.y + normalY * offset,
 	};
 }
 
@@ -230,8 +259,7 @@ function renderNode(
 	classes: Required<GraphChartClasses>,
 	palette: GraphPalette,
 ): TemplateResult {
-	const width = node.width ?? DEFAULT_NODE_WIDTH;
-	const height = node.height ?? DEFAULT_NODE_HEIGHT;
+	const { width, height } = nodeSize(node);
 	const lines = node.lines ?? [];
 	const valueOffsetY = node.valueOffsetY ?? 64;
 	const lineHeight = node.lineHeight ?? DEFAULT_LINE_HEIGHT;
@@ -280,7 +308,7 @@ export function graphChart(options: GraphChartOptions): TemplateResult {
 		if (edge.label === undefined || edge.label === null) return "";
 		const geometry = geometries[index]!;
 		const fill = activeValue(edge.active, palette.mutedText, palette.activeText);
-		return svgPart`<text class=${classNames(classes.edgeLabel, edge.labelClass)} x=${geometry.labelX} y=${geometry.labelY} text-anchor=${edge.labelAnchor ?? "start"} fill=${fill} font-size="8" paint-order="stroke" stroke=${palette.pulseStroke} stroke-width="4" stroke-linejoin="round">${edge.label}</text>`;
+		return svgPart`<text class=${classNames(classes.edgeLabel, edge.labelClass)} x=${geometry.labelX} y=${geometry.labelY} text-anchor=${edge.labelAnchor ?? (edge.path === undefined ? "middle" : "start")} fill=${fill} font-size="8" paint-order="stroke" stroke=${palette.pulseStroke} stroke-width="4" stroke-linejoin="round">${edge.label}</text>`;
 	});
 	const nodeParts = options.nodes.map((node) => renderNode(node, classes, palette));
 	const pulse = options.pulse === undefined ? "" : svgPart`<circle
