@@ -1,6 +1,6 @@
 {
   "name": "@orditojs/animation",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "First-party reactive timeline playback for ordito: a zero-dependency clock with signals, computed animation derivations, looping, holds, and deterministic scheduler injection. @orditojs/core is a peer dependency (one shared kernel instance).",
   "keywords": [
     "animation",
