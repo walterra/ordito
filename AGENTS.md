@@ -73,6 +73,8 @@ The full CI gate (`.github/workflows/ci.yml`) is build → typecheck → test.
 ## PRs
 
 - Work on a branch; open a PR against `main`; never push to `main` directly.
+- Do not open or update a pull request unless explicitly authorized by the
+  maintainer; use an issue for proposed changes instead.
 - Squash-merged conventional titles, issue refs: `feat(core): summary (#NN)`.
 - Do not touch `.github/workflows/`, `.changeset/config.json`, or the
   `packageManager` field without explicit maintainer sign-off — the release

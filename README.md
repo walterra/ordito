@@ -31,6 +31,8 @@ mount(view, document.body);
 
 The [documentation home](docs/index.md) contains the [getting started guide](docs/getting-started.md), [core concepts](docs/core-concepts.md), [package overview](docs/packages.md), [API map](docs/api.md), and [repository examples](docs/examples.md). Package READMEs remain package-facing entry points; the docs tree provides the fuller guides and links back to the source and examples.
 
+The [contribution policy](CONTRIBUTING.md) explains how to propose changes through issues and when pull requests are authorized.
+
 ## The model
 
 Three layers, one graph:
