@@ -78,6 +78,21 @@ importers:
         specifier: ^5.9.0
         version: 5.9.3
 
+  packages/graph:
+    devDependencies:
+      '@orditojs/core':
+        specifier: workspace:^
+        version: link:../core
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      jsdom:
+        specifier: ^31.3.0
+        version: 31.3.0
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
   packages/icons:
     devDependencies:
       '@orditojs/core':
