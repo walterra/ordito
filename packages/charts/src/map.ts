@@ -12,7 +12,7 @@
  */
 import { html, type TemplateResult } from "@orditojs/core";
 import { svgPart, svgRoot } from "./svg.ts";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 import type { ChartData } from "./types.ts";
 
 /** A geographic (or already-projected) point. */
@@ -275,7 +275,7 @@ export function mapChart(options: MapChartOptions): TemplateResult {
 
 	return svgRoot`<svg
 		viewBox=${`0 0 ${W} ${H}`}
-		style=${`display:block;width:100%;height:auto;${options.style ?? ""}`}
+		style=${`display:block;width:100%;height:auto;font-family:${CHART_FONT_FAMILY};${options.style ?? ""}`}
 		class=${options.class}
 		role="img"
 		aria-label="map"

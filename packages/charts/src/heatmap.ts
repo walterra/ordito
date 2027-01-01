@@ -7,7 +7,7 @@
 import { html, type TemplateResult } from "@orditojs/core";
 import { formatValue } from "./format.ts";
 import { svgPart, svgRoot } from "./svg.ts";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 import type { Cell, ChartData, LooseFormat } from "./types.ts";
 
 /** One resolved cell of the grid. */
@@ -201,7 +201,7 @@ export function heatmapChart(options: HeatmapChartOptions): TemplateResult {
 
 	return svgRoot`<svg
 		viewBox=${`0 0 ${W} ${H}`}
-		style=${`display:block;width:100%;height:auto;${options.style ?? ""}`}
+		style=${`display:block;width:100%;height:auto;font-family:${CHART_FONT_FAMILY};${options.style ?? ""}`}
 		class=${options.class}
 		role="img"
 		aria-label=${`${valueCol?.label ?? "value"} by ${options.yColumn} and ${options.xColumn}`}

@@ -97,6 +97,21 @@ test("metricChart applies token theme vars to its root", (t) => {
 	t.after(() => res.dispose());
 });
 
+test("metricChart inherits host delta-track variables without shadowing them", (t) => {
+	setupDom();
+	const host = document.createElement("div");
+	host.style.setProperty("--ordito-chart-delta-track-up", "#654321");
+	const res = metricChart({ data: DATA, value: "cpu", secondary: "prev", theme: tokenTheme() });
+	mount(res, host);
+	t.after(() => res.dispose());
+
+	const root = host.firstElementChild as HTMLElement;
+	const chip = [...host.querySelectorAll("span")].find((s) => (s.textContent ?? "").includes("▲"))! as HTMLElement;
+	assert.equal(root.style.getPropertyValue("--ordito-chart-delta-track-up"), "");
+	assert.equal(chip.style.background, "var(--ordito-chart-delta-track-up, rgba(231,182,76,0.18))");
+	assert.equal(host.style.getPropertyValue("--ordito-chart-delta-track-up"), "#654321");
+});
+
 test("metricChart edge cases: empty rows, missing column, flat/all-null trend, no secondary", (t) => {
 	setupDom();
 	const empty = metricChart({ data: { columns: DATA.columns, rows: [] }, value: "cpu" });

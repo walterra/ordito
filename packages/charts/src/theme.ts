@@ -23,6 +23,9 @@
 /** The accent palette series colors cycle through: readable on either ink. */
 export const DEFAULT_ACCENTS = ["#00BDA0", "#61A2FF", "#EE72A6"] as const;
 
+/** Host-inheritable chart font, backed by the existing font token. */
+export const CHART_FONT_FAMILY = "var(--ordito-chart-font, inherit)";
+
 /**
  * A resolved theme. Every method returns a CSS color string; `vars` are the
  * custom properties a token theme wants applied to its host element.
@@ -95,6 +98,9 @@ export interface TokenPalette {
 	/** Delta chip inks. */
 	deltaUp?: string;
 	deltaDown?: string;
+	/** Delta chip backgrounds. */
+	deltaTrackUp?: string;
+	deltaTrackDown?: string;
 	/** Sequential ramp for heatmaps; defaults to an opacity ramp of the ink. */
 	ramp?: (t: number) => string;
 	/** Font family for text. */
@@ -120,8 +126,8 @@ export function tokenTheme(palette: TokenPalette = {}): ChartTheme {
 			const base = "var(--ordito-chart-ink, currentColor)";
 			return opacity >= 1 ? base : `color-mix(in srgb, ${base} ${Math.round(opacity * 100)}%, transparent)`;
 		},
-		grid: () => palette.grid ?? "rgba(127,127,127,0.18)",
-		track: () => palette.track ?? "rgba(127,127,127,0.16)",
+		grid: () => `var(--ordito-chart-grid, ${palette.grid ?? "rgba(127,127,127,0.18)"})`,
+		track: () => `var(--ordito-chart-track, ${palette.track ?? "rgba(127,127,127,0.16)"})`,
 		onMark: () => "#ffffff",
 		surface: () => `var(--ordito-chart-surface, ${palette.surface ?? "rgba(127,127,127,0.06)"})`,
 		border: () => `var(--ordito-chart-border, ${palette.border ?? "rgba(127,127,127,0.22)"})`,
@@ -130,9 +136,11 @@ export function tokenTheme(palette: TokenPalette = {}): ChartTheme {
 			return `var(--ordito-chart-delta-${kind}, ${fallback})`;
 		},
 		deltaTrack: (kind) => {
-			// The chip backgrounds are translucent tints of the chip inks; a token
-			// theme overrides the ink only and keeps the neutral tint families.
-			return kind === "up" ? "rgba(231,182,76,0.18)" : "rgba(84,179,153,0.16)";
+			const fallback =
+				kind === "up"
+					? (palette.deltaTrackUp ?? "rgba(231,182,76,0.18)")
+					: (palette.deltaTrackDown ?? "rgba(84,179,153,0.16)");
+			return `var(--ordito-chart-delta-track-${kind}, ${fallback})`;
 		},
 		ramp: (t) => {
 			const clamp = Math.min(1, Math.max(0, t));
@@ -152,6 +160,8 @@ export function tokenTheme(palette: TokenPalette = {}): ChartTheme {
 			if (palette.border !== undefined) out["--ordito-chart-border"] = palette.border;
 			if (palette.deltaUp !== undefined) out["--ordito-chart-delta-up"] = palette.deltaUp;
 			if (palette.deltaDown !== undefined) out["--ordito-chart-delta-down"] = palette.deltaDown;
+			if (palette.deltaTrackUp !== undefined) out["--ordito-chart-delta-track-up"] = palette.deltaTrackUp;
+			if (palette.deltaTrackDown !== undefined) out["--ordito-chart-delta-track-down"] = palette.deltaTrackDown;
 			if (palette.font !== undefined) out["--ordito-chart-font"] = palette.font;
 			return out;
 		},

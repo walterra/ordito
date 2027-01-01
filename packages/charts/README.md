@@ -297,10 +297,15 @@ const theme = tokenTheme({
 lineChart({ data, theme });
 ```
 
+Font inherits through `--ordito-chart-font` with an `inherit` fallback. Layout
+dimensions and chart-specific radii remain explicit; use `class`/`style` for
+those escape hatches.
+
 Variables: `--ordito-chart-accent-{i}`, `--ordito-chart-ink`,
 `--ordito-chart-grid`, `--ordito-chart-track`, `--ordito-chart-surface`,
 `--ordito-chart-border`, `--ordito-chart-delta-up`,
-`--ordito-chart-delta-down`, `--ordito-chart-font`.
+`--ordito-chart-delta-down`, `--ordito-chart-delta-track-up`,
+`--ordito-chart-delta-track-down`, `--ordito-chart-font`.
 
 ### 3. Escape hatches
 

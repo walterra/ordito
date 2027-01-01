@@ -8,7 +8,7 @@
  */
 import { computed, type TemplateResult } from "@orditojs/core";
 import { svgPart, svgRoot } from "./svg.ts";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 
 export interface GraphNode {
 	/** Stable identifier used by edges. */
@@ -331,7 +331,7 @@ export function graphChart(options: GraphChartOptions): TemplateResult {
 
 	return svgRoot`<svg
 		viewBox=${options.viewBox ?? `0 0 ${width} ${height}`}
-		style=${`display:block;width:100%;height:auto;${options.style ?? ""}`}
+		style=${`display:block;width:100%;height:auto;font-family:${CHART_FONT_FAMILY};${options.style ?? ""}`}
 		class=${options.class}
 		role="img"
 		aria-labelledby=${options.ariaLabelledBy}

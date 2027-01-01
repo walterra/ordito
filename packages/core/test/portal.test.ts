@@ -89,6 +89,31 @@ test("portal inserts into an explicit target", () => {
   assert.equal(layer.textContent, "");
 });
 
+test("portal applies CSS variables to top-level elements without mutating targets", (t) => {
+  const env = setup();
+  const target = env.document.createElement("section");
+  target.style.setProperty("--target-only", "keep");
+  env.document.body.appendChild(target);
+  const result = portal(html`<div>one</div>text<span>two</span>`, {
+    target,
+    cssVariables: {
+      "--theme-color": "rebeccapurple",
+      "--theme-space": "8px",
+    },
+  });
+  t.after(() => result.dispose());
+
+  const elements = result.nodes.filter((node): node is Element => node.nodeType === 1);
+  assert.equal(elements.length, 2);
+  for (const element of elements) {
+    assert.equal(style(element).getPropertyValue("--theme-color"), "rebeccapurple");
+    assert.equal(style(element).getPropertyValue("--theme-space"), "8px");
+  }
+  assert.equal(target.style.getPropertyValue("--theme-color"), "");
+  assert.equal(env.document.body.style.getPropertyValue("--theme-color"), "");
+  assert.equal(target.style.getPropertyValue("--target-only"), "keep");
+});
+
 test("portal dispose removes the nodes, stops the effects, and is idempotent", () => {
   const env = setup();
   const count = signal(0);
@@ -381,6 +406,35 @@ test("overlay positions content in the body from the injected rects", () => {
   assert.equal(result.disposed, true);
   assert.equal(result.element.parentNode, null);
   assert.equal(env.document.body.querySelector(".menu"), null);
+});
+
+test("overlay applies CSS variables to its wrapper and content without mutating targets", (t) => {
+  const { env, rects, anchor } = injectedEnv();
+  const target = env.document.createElement("section");
+  target.style.setProperty("--target-only", "keep");
+  env.document.body.appendChild(target);
+  const result = overlay(anchor, html`<div>menu</div><span>tip</span>`, {
+    target,
+    measure: measureFrom(rects),
+    cssVariables: {
+      "--theme-color": "rebeccapurple",
+      "--theme-space": "8px",
+    },
+  });
+  t.after(() => result.dispose());
+
+  assert.equal(result.element.parentNode, target);
+  const elements = [
+    result.element,
+    ...result.nodes.filter((node): node is Element => node.nodeType === 1),
+  ];
+  for (const element of elements) {
+    assert.equal(style(element).getPropertyValue("--theme-color"), "rebeccapurple");
+    assert.equal(style(element).getPropertyValue("--theme-space"), "8px");
+  }
+  assert.equal(target.style.getPropertyValue("--theme-color"), "");
+  assert.equal(env.document.body.style.getPropertyValue("--theme-color"), "");
+  assert.equal(target.style.getPropertyValue("--target-only"), "keep");
 });
 
 test("overlay flips at the viewport edge using the injected rects", () => {

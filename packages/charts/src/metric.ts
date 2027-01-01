@@ -7,7 +7,7 @@
 import { html, type TemplateResult } from "@orditojs/core";
 import { formatValue } from "./format.ts";
 import { svgRoot } from "./svg.ts";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 import type { Cell, ChartData, LooseFormat } from "./types.ts";
 
 export interface MetricChartOptions {
@@ -69,7 +69,7 @@ export function metricChart(options: MetricChartOptions): TemplateResult {
 		const pts = vs.map((x, i) => `${(i / (vs.length - 1)) * 100},${24 - ((x - min) / span) * 20}`).join(" ");
 		const accent = theme.series(0);
 		spark = svgRoot`<svg
-			style="display:block;width:100%;height:26px;margin-top:8px"
+			style=${`display:block;width:100%;height:26px;margin-top:8px;font-family:${CHART_FONT_FAMILY}`}
 			viewBox="0 0 100 26"
 			preserveAspectRatio="none"
 			aria-hidden="true"
@@ -101,7 +101,7 @@ export function metricChart(options: MetricChartOptions): TemplateResult {
 	// The root style is one whole-attribute interpolation (core forbids partial
 	// attribute interpolations): base declarations plus the caller's escape-hatch
 	// style, written through CSSOM so strict-CSP hosts accept it.
-	const rootStyle = `min-width:0${options.style === undefined ? "" : `;${options.style}`}`;
+	const rootStyle = `font-family:${CHART_FONT_FAMILY};min-width:0${options.style === undefined ? "" : `;${options.style}`}`;
 
 	return html`<div
 		style=${rootStyle}

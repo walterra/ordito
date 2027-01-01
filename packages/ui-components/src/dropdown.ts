@@ -69,6 +69,10 @@ export interface DropdownOptions {
   label?: string;
   /** Position the menu against this element instead of a built-in trigger. */
   anchor?: Element;
+  /** Element the overlay wrapper is portalled into. Defaults to the anchor's document body. */
+  target?: Element;
+  /** CSS custom properties to set on the overlay wrapper and menu. */
+  cssVariables?: Readonly<Record<string, string>>;
   /** Placement relative to the anchor. Defaults to `"bottom-start"`. */
   placement?: OverlayOptions["placement"];
   /** Gap between anchor and menu, in px. Defaults to `4`. */
@@ -92,6 +96,8 @@ export function dropdown(options: DropdownOptions): TemplateResult {
     items,
     label = "Menu",
     anchor,
+    target,
+    cssVariables,
     placement = "bottom-start",
     gap = 4,
     measure,
@@ -207,6 +213,8 @@ export function dropdown(options: DropdownOptions): TemplateResult {
       menuOverlay = overlay(anchorTarget, menu, {
         placement,
         gap,
+        ...(target !== undefined ? { target } : {}),
+        ...(cssVariables !== undefined ? { cssVariables } : {}),
         // The fixed wrapper is the stacking context: the layer lives here,
         // not on the menu content (#149).
         zIndex: "var(--oc-z-dropdown)",

@@ -124,6 +124,10 @@ interface PopoverGeometryOptions {
 export interface PopoverAnchorOptions extends PopoverGeometryOptions, PopoverDismissOptions {
   /** The element the popover is positioned against. */
   anchor: Element;
+  /** Element the overlay wrapper is portalled into. Defaults to the anchor's document body. */
+  target?: Element;
+  /** CSS custom properties to set on the overlay wrapper and popover. */
+  cssVariables?: Readonly<Record<string, string>>;
   /** The popover content. */
   content: TemplateResult;
   /** Extra classes on the popover element (after `oc-popover`). */
@@ -140,6 +144,10 @@ export interface PopoverAnchorOptions extends PopoverGeometryOptions, PopoverDis
 export interface PopoverTriggerOptions extends PopoverGeometryOptions, PopoverDismissOptions {
   /** Position the popover against this element instead of a built-in trigger. */
   anchor?: undefined;
+  /** Element the overlay wrapper is portalled into. Defaults to the trigger's document body. */
+  target?: Element;
+  /** CSS custom properties to set on the overlay wrapper and popover. */
+  cssVariables?: Readonly<Record<string, string>>;
   /** Caller-owned open state; the overlay follows it reactively (like `dropdown()`). */
   open: Signal<boolean>;
   /**
@@ -177,12 +185,25 @@ export type PopoverOptions = PopoverAnchorOptions | PopoverTriggerOptions;
 
 /** Anchor mode: position `content` against `anchor` and hand back the handle. */
 function popoverAnchored(options: PopoverAnchorOptions): OverlayResult {
-  const { anchor, content, placement, gap = 4, padding = 8, class: extra, measure, zIndex = "var(--oc-z-popover)" } = options;
+  const {
+    anchor,
+    content,
+    placement,
+    gap = 4,
+    padding = 8,
+    class: extra,
+    measure,
+    zIndex = "var(--oc-z-popover)",
+    target,
+    cssVariables,
+  } = options;
   const className = cls(cx("oc-popover", extra));
   const wrapped: TemplateResult = html`<div class="${className}">${content}</div>`;
   return overlay(anchor, wrapped, {
     gap,
     padding,
+    ...(target !== undefined ? { target } : {}),
+    ...(cssVariables !== undefined ? { cssVariables } : {}),
     zIndex,
     ...(placement !== undefined ? { placement } : {}),
     ...(measure !== undefined ? { measure } : {}),
@@ -212,6 +233,8 @@ function popoverTriggered(options: PopoverTriggerOptions): TemplateResult {
     triggerClass,
     measure,
     zIndex = "var(--oc-z-popover)",
+    target,
+    cssVariables,
     dismissOnOutsideClick = true,
     dismissOnEscape = true,
     stopEscape,
@@ -274,6 +297,8 @@ function popoverTriggered(options: PopoverTriggerOptions): TemplateResult {
       const handle = overlay(anchorEl, wrapped, {
         gap,
         padding,
+        ...(target !== undefined ? { target } : {}),
+        ...(cssVariables !== undefined ? { cssVariables } : {}),
         zIndex,
         ...(placement !== undefined ? { placement } : {}),
         ...(measure !== undefined ? { measure } : {}),

@@ -399,3 +399,75 @@ test("trigger mode: renders its closed state in a static render (SSR-safe)", () 
   assert.match(markup, /Help/);
   assert.doesNotMatch(markup, /data-o-overlay/, "no overlay while closed");
 });
+
+test("popover anchor mode: custom target and CSS variables reach the overlay without mutating target", (t) => {
+  const { document, host } = setup();
+  const anchor = document.createElement("div");
+  host.appendChild(anchor);
+  const target = document.createElement("section");
+  target.style.setProperty("--target-only", "keep");
+  document.body.appendChild(target);
+
+  const pop = popover({
+    anchor,
+    content: html`<span>body</span>`,
+    target,
+    cssVariables: {
+      "--theme-color": "rebeccapurple",
+      "--theme-space": "8px",
+    },
+  });
+  t.after(() => pop.dispose());
+
+  const wrapper = pop.element as HTMLElement;
+  const content = wrapper.querySelector<HTMLElement>(".oc-popover")!;
+  assert.equal(wrapper.parentNode, target);
+  for (const element of [wrapper, content]) {
+    assert.equal(element.style.getPropertyValue("--theme-color"), "rebeccapurple");
+    assert.equal(element.style.getPropertyValue("--theme-space"), "8px");
+  }
+  assert.equal(target.style.getPropertyValue("--theme-color"), "");
+  assert.equal(target.style.getPropertyValue("--theme-space"), "");
+  assert.equal(target.style.getPropertyValue("--target-only"), "keep");
+  assert.equal(document.body.style.getPropertyValue("--theme-color"), "");
+});
+
+test("popover trigger mode: custom target and CSS variables reach the overlay without mutating target", async (t) => {
+  const { document, host } = setup();
+  const target = document.createElement("section");
+  target.style.setProperty("--target-only", "keep");
+  document.body.appendChild(target);
+
+  const open = signal(false);
+  const { dispose } = render(
+    (): TemplateResult =>
+      popover({
+        open,
+        onClose: () => open.set(false),
+        content: () => html`<span>body</span>`,
+        target,
+        cssVariables: {
+          "--theme-color": "rebeccapurple",
+          "--theme-space": "8px",
+        },
+      }),
+    { container: host },
+  );
+  t.after(() => dispose());
+
+  userEvent.click(host.querySelector(".oc-popover__trigger")!);
+  await settle();
+
+  const wrapper = target.querySelector<HTMLElement>("[data-o-overlay]");
+  assert.ok(wrapper, "overlay portalled into the custom target");
+  assert.equal(wrapper.parentNode, target);
+  const content = wrapper.querySelector<HTMLElement>(".oc-popover")!;
+  for (const element of [wrapper, content]) {
+    assert.equal(element.style.getPropertyValue("--theme-color"), "rebeccapurple");
+    assert.equal(element.style.getPropertyValue("--theme-space"), "8px");
+  }
+  assert.equal(target.style.getPropertyValue("--theme-color"), "");
+  assert.equal(target.style.getPropertyValue("--theme-space"), "");
+  assert.equal(target.style.getPropertyValue("--target-only"), "keep");
+  assert.equal(document.body.style.getPropertyValue("--theme-color"), "");
+});
