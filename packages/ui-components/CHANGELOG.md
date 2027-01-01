@@ -1,5 +1,11 @@
 # @orditojs/ui-components
 
+## 0.5.0
+
+### Minor Changes
+
+- [#184](https://github.com/walterra/ordito/pull/184) [`26596ff`](https://github.com/walterra/ordito/commit/26596ffc6f68eb1b8143a5c0d4c069b4c67d91a0) - Add host-theme integration for portals, React views, and charts, with documentation for Pi Roam and EUI/Kibana consumers.
+
 ## 0.4.1
 
 ### Patch Changes
