@@ -37,6 +37,7 @@ import {
   useOrditoSignal,
   useOrditoMutation,
   subscribeViaEffect,
+  OrditoView,
 } from "@orditojs/react-adapter";
 
 // Signals: the current value, re-renders on change.
@@ -52,6 +53,36 @@ await invoke(input); // resolves with the output; rejects with the run error
 // The generic building block (non-hook reactivity, bridges):
 const stop = subscribeViaEffect(() => trackedRead(), () => onChange());
 ```
+
+### OrditoView: mount an ordito template in React
+
+`OrditoView` bridges a template factory into a React-owned host `<div>`. It uses
+only the existing React and core peer dependencies; `react-dom` is not a runtime
+import of the adapter.
+
+```tsx
+import { html } from "@orditojs/core";
+import { OrditoView } from "@orditojs/react-adapter";
+
+const renderTheme = () => html`<section class="themed">Hello from ordito</section>`;
+
+<OrditoView
+  render={renderTheme}
+  themeKey="light"
+  className="ordito-host"
+  cssVariables={{ "--accent": "#7c3aed" }}
+/>;
+```
+
+The factory is called in an effect, so each mount gets a fresh `TemplateResult`
+and StrictMode's effect replay is safe. Changing `themeKey` (or the factory)
+disposes the old template and removes its nodes before mounting the next one.
+`cssVariables` are written with the host element's CSSOM (`style.setProperty`),
+and removed when they disappear from the record. Updating only the variables
+does not remount the template. For chart themes or other values baked into the
+template, change `themeKey` as well so a fresh template is created. Server
+rendering emits the empty host and does not invoke the factory; the template
+mounts on the client.
 
 ## The snapshot-identity pattern (why renders never fetch)
 

@@ -22,7 +22,7 @@
  * without drag movement is a click; double-click clears.
  */
 import { html, mount } from "@orditojs/core";
-import { autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 
 // ---------------------------------------------------------------------------
 // Pure selection math (no DOM)
@@ -354,10 +354,11 @@ export interface Tooltip {
  * path), positioning via CSSOM writes.
  */
 export function createTooltip(theme: ChartTheme = autoTheme(), host?: Element): Tooltip {
-	const style = `position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;z-index:2147483647;padding:4px 8px;border-radius:6px;font-size:11px;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums;background:${theme.surface()};border:1px solid ${theme.border()};color:${theme.ink(0.9)}`;
+	const style = `position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;z-index:2147483647;padding:4px 8px;border-radius:6px;font-family:${CHART_FONT_FAMILY};font-size:11px;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums;background:${theme.surface()};border:1px solid ${theme.border()};color:${theme.ink(0.9)}`;
 	const res = html`<div style=${style} role="status" aria-live="polite"></div>`;
 	const el = res.fragment.firstElementChild as HTMLElement;
 	mount(res, host ?? document.body);
+	applyChartVars(el, theme);
 	return {
 		element: el,
 		show(x, y, text) {

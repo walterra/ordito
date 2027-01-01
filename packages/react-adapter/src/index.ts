@@ -8,6 +8,7 @@
  * never retrigger). Verify with `pnpm why @orditojs/core` (README).
  */
 
+export { OrditoView, type OrditoViewProps } from "./ordito-view.ts";
 export { subscribeViaEffect } from "./subscribe.ts";
 export { useOrditoSignal } from "./use-ordito-signal.ts";
 export { useOrditoResource, type UseOrditoResourceResult } from "./use-ordito-resource.ts";

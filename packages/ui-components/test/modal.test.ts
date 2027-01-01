@@ -147,3 +147,41 @@ test("modal: lockScroll=false leaves body overflow alone", async () => {
   dispose();
   assert.equal(document.body.style.overflow, "auto");
 });
+
+test("modal: custom target and CSS variables theme the overlay without mutating target", async (t) => {
+  const { document, host } = setup();
+  const target = document.createElement("section");
+  target.style.setProperty("--target-only", "keep");
+  document.body.appendChild(target);
+
+  const open = signal(true);
+  const { dispose } = render(
+    (): TemplateResult =>
+      modal({
+        open,
+        onClose: () => {},
+        title: "Themed",
+        target,
+        cssVariables: {
+          "--theme-color": "rebeccapurple",
+          "--theme-space": "8px",
+        },
+      }),
+    { container: host },
+  );
+  t.after(() => dispose());
+  await settle();
+
+  const overlay = target.querySelector<HTMLElement>(".oc-modal__overlay");
+  assert.ok(overlay, "overlay portalled into the custom target");
+  assert.equal(overlay.parentNode, target);
+  const dialog = overlay.querySelector<HTMLElement>("[role='dialog']")!;
+  for (const element of [overlay, dialog]) {
+    assert.equal(element.style.getPropertyValue("--theme-color"), "rebeccapurple");
+    assert.equal(element.style.getPropertyValue("--theme-space"), "8px");
+  }
+  assert.equal(target.style.getPropertyValue("--theme-color"), "");
+  assert.equal(target.style.getPropertyValue("--theme-space"), "");
+  assert.equal(target.style.getPropertyValue("--target-only"), "keep");
+  assert.equal(document.body.style.getPropertyValue("--theme-color"), "");
+});

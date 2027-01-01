@@ -39,6 +39,40 @@ test("a token theme with no palette still falls back to currentColor everywhere"
 	assert.equal(theme.series(0), `var(--ordito-chart-accent-0, ${DEFAULT_ACCENTS[0]})`);
 });
 
+test("tokenTheme routes grid, tracks, delta tracks, and font through host variables", () => {
+	const theme = tokenTheme({
+		grid: "#111111",
+		track: "#222222",
+		deltaTrackUp: "#333333",
+		deltaTrackDown: "#444444",
+		font: "Host Sans, sans-serif",
+	});
+	assert.equal(theme.grid(), "var(--ordito-chart-grid, #111111)");
+	assert.equal(theme.track(), "var(--ordito-chart-track, #222222)");
+	assert.equal(theme.deltaTrack("up"), "var(--ordito-chart-delta-track-up, #333333)");
+	assert.equal(theme.deltaTrack("down"), "var(--ordito-chart-delta-track-down, #444444)");
+	const vars = theme.vars();
+	assert.equal(vars["--ordito-chart-grid"], "#111111");
+	assert.equal(vars["--ordito-chart-track"], "#222222");
+	assert.equal(vars["--ordito-chart-delta-track-up"], "#333333");
+	assert.equal(vars["--ordito-chart-delta-track-down"], "#444444");
+	assert.equal(vars["--ordito-chart-font"], "Host Sans, sans-serif");
+});
+
+test("tokenTheme keeps working fallbacks for host-inherited tokens", () => {
+	const theme = tokenTheme();
+	assert.equal(theme.grid(), "var(--ordito-chart-grid, rgba(127,127,127,0.18))");
+	assert.equal(theme.track(), "var(--ordito-chart-track, rgba(127,127,127,0.16))");
+	assert.equal(theme.deltaTrack("up"), "var(--ordito-chart-delta-track-up, rgba(231,182,76,0.18))");
+	assert.equal(theme.deltaTrack("down"), "var(--ordito-chart-delta-track-down, rgba(84,179,153,0.16))");
+	const vars = theme.vars();
+	assert.equal(vars["--ordito-chart-grid"], undefined);
+	assert.equal(vars["--ordito-chart-track"], undefined);
+	assert.equal(vars["--ordito-chart-delta-track-up"], undefined);
+	assert.equal(vars["--ordito-chart-delta-track-down"], undefined);
+	assert.equal(vars["--ordito-chart-font"], undefined);
+});
+
 test("autoTheme surfaces, borders, and delta chips stay theme-neutral", () => {
 	const theme = autoTheme();
 	assert.match(theme.surface(), /^rgba\(127,127,127,/);

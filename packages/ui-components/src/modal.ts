@@ -46,6 +46,10 @@ export interface ModalOptions {
   children?: unknown;
   /** Lock body scroll while open. Defaults to `true`. */
   lockScroll?: boolean;
+  /** Element the overlay wrapper is portalled into. Defaults to `document.body`. */
+  target?: Element;
+  /** CSS custom properties to set on the overlay wrapper and dialog. */
+  cssVariables?: Readonly<Record<string, string>>;
   /** Extra classes on the dialog element (after `oc-modal__dialog`). */
   class?: string;
 }
@@ -65,11 +69,33 @@ function focusablesIn(root: Element): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
 }
 
+/** Set CSS custom properties without touching the portal target. */
+function applyCssVariables(
+  element: Element,
+  cssVariables: Readonly<Record<string, string>> | undefined,
+): void {
+  if (cssVariables === undefined) return;
+  const style = (element as HTMLElement).style;
+  if (style === undefined) return;
+  for (const [name, value] of Object.entries(cssVariables)) {
+    style.setProperty(name, value);
+  }
+}
+
 /**
  * An accessible modal dialog. See the module docs for the usage snippet.
  */
 export function modal(options: ModalOptions): TemplateResult {
-  const { open, onClose, title, children, lockScroll = true, class: extra } = options;
+  const {
+    open,
+    onClose,
+    title,
+    children,
+    lockScroll = true,
+    target,
+    cssVariables,
+    class: extra,
+  } = options;
   const scope = componentScope();
 
   // Placeholder host in the component's own tree: the dialog itself lives
@@ -80,6 +106,7 @@ export function modal(options: ModalOptions): TemplateResult {
     effect((onCleanup) => {
       if (!open()) return;
       const doc = globalThis.document;
+      const portalTarget = target ?? doc.body;
       const previous = doc.activeElement;
       const previousOverflow = lockScroll ? doc.body.style.overflow : "";
       if (lockScroll) doc.body.style.overflow = "hidden";
@@ -103,8 +130,12 @@ export function modal(options: ModalOptions): TemplateResult {
 
       const overlayEl = doc.createElement("div");
       overlayEl.className = "oc-modal__overlay";
-      const handle = portal(dialog, { target: overlayEl });
-      doc.body.appendChild(overlayEl);
+      applyCssVariables(overlayEl, cssVariables);
+      const handle = portal(dialog, {
+        target: overlayEl,
+        ...(cssVariables !== undefined ? { cssVariables } : {}),
+      });
+      portalTarget.appendChild(overlayEl);
 
       // The portal MOVED the dialog's nodes into overlayEl, so the dialog is
       // found through the overlay wrapper, not the (now-empty) fragment.

@@ -56,6 +56,16 @@ Override any of these on `:root` (or any scope) to retheme:
 | `--oc-z-overlay` / `--oc-z-dropdown` | 1000 / 1010 | stacking order |
 | `--oc-transition` | 120ms ease | hover transitions |
 
+## Portaled components and host themes
+
+`modal`, `dropdown`, and both `popover` modes accept `target?: Element` and
+`cssVariables?: Readonly<Record<string, string>>`. Use `target` to choose the
+overlay container and `cssVariables` to carry host tokens across the portal
+boundary. Variables are applied to the overlay wrapper and content through
+CSSOM; the target itself is not modified. Variables are captured when the
+overlay is created; reopen it to replace the record. See `docs/host-theming.md`
+for the host integration contract and CSP/cascade-layer guidance.
+
 ## Components
 
 Every component is a plain function returning a core `TemplateResult` — there are no

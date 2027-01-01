@@ -9,7 +9,7 @@ import { html, type TemplateResult } from "@orditojs/core";
 import { formatValue } from "./format.ts";
 import { niceMax, niceTicks } from "./ticks.ts";
 import { svgPart, svgRoot } from "./svg.ts";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 import type { Cell, ChartData, LooseFormat } from "./types.ts";
 
 /** A histogram bin: [from, to) — the last bin closes inclusively. */
@@ -177,7 +177,7 @@ export function histogramChart(options: HistogramChartOptions): TemplateResult {
 
 	return svgRoot`<svg
 		viewBox=${`0 0 ${W} ${H}`}
-		style=${`display:block;width:100%;height:auto;${options.style ?? ""}`}
+		style=${`display:block;width:100%;height:auto;font-family:${CHART_FONT_FAMILY};${options.style ?? ""}`}
 		class=${options.class}
 		role="img"
 		aria-label=${`${col?.label ?? "value"} distribution`}

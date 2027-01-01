@@ -208,3 +208,46 @@ test("dropdown: overlay positions against the anchor through the measurement sea
 
   dispose();
 });
+
+test("dropdown: custom target and CSS variables reach the overlay without mutating target", async (t) => {
+  const { document, host } = setup();
+  const target = document.createElement("section");
+  target.style.setProperty("--target-only", "keep");
+  document.body.appendChild(target);
+  const anchor = document.createElement("button");
+  host.appendChild(anchor);
+
+  const open = signal(false);
+  const { dispose } = render(
+    (): TemplateResult =>
+      dropdown({
+        open,
+        onClose: () => open.set(false),
+        anchor,
+        items: [{ label: "One" }],
+        target,
+        cssVariables: {
+          "--theme-color": "rebeccapurple",
+          "--theme-space": "8px",
+        },
+      }),
+    { container: host },
+  );
+  t.after(() => dispose());
+
+  open.set(true);
+  await settle();
+
+  const overlay = target.querySelector<HTMLElement>("[data-o-overlay]");
+  assert.ok(overlay, "overlay portalled into the custom target");
+  assert.equal(overlay.parentNode, target);
+  const menu = overlay.querySelector<HTMLElement>("[role='menu']")!;
+  for (const element of [overlay, menu]) {
+    assert.equal(element.style.getPropertyValue("--theme-color"), "rebeccapurple");
+    assert.equal(element.style.getPropertyValue("--theme-space"), "8px");
+  }
+  assert.equal(target.style.getPropertyValue("--theme-color"), "");
+  assert.equal(target.style.getPropertyValue("--theme-space"), "");
+  assert.equal(target.style.getPropertyValue("--target-only"), "keep");
+  assert.equal(document.body.style.getPropertyValue("--theme-color"), "");
+});

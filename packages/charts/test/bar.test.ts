@@ -74,6 +74,29 @@ test("barChart with a token theme emits --ordito-chart-* vars on the root and va
 	t.after(() => res.dispose());
 });
 
+test("barChart leaves host grid, track, and font variables inheritable", (t) => {
+	setupDom();
+	const host = document.createElement("div");
+	host.style.setProperty("--ordito-chart-grid", "#abcdef");
+	host.style.setProperty("--ordito-chart-track", "#123456");
+	host.style.setProperty("--ordito-chart-font", "Host Font");
+	const res = barChart({ data: DATA, theme: tokenTheme({ accents: ["#111111"] }) });
+	mount(res, host);
+	t.after(() => res.dispose());
+
+	const svg = host.querySelector("svg")!;
+	assert.equal(svg.style.getPropertyValue("--ordito-chart-grid"), "");
+	assert.equal(svg.style.getPropertyValue("--ordito-chart-track"), "");
+	assert.equal(svg.style.getPropertyValue("--ordito-chart-font"), "");
+	assert.equal(svg.querySelector("line")!.getAttribute("stroke"), "var(--ordito-chart-grid, rgba(127,127,127,0.18))");
+	const track = svg.querySelector("g")!.querySelectorAll("rect")[0]!;
+	assert.equal(track.getAttribute("fill"), "var(--ordito-chart-track, rgba(127,127,127,0.16))");
+	assert.equal(svg.style.fontFamily, "var(--ordito-chart-font, inherit)");
+	assert.equal(host.style.getPropertyValue("--ordito-chart-grid"), "#abcdef");
+	assert.equal(host.style.getPropertyValue("--ordito-chart-track"), "#123456");
+	assert.equal(host.style.getPropertyValue("--ordito-chart-font"), "Host Font");
+});
+
 test("barChart escape hatches: colorOf, class, style", (t) => {
 	setupDom();
 	const res = barChart({

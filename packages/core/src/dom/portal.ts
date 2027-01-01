@@ -39,6 +39,11 @@ export interface PortalOptions {
    * the escape hatch out of overflow/stacking contexts.
    */
   target?: Element;
+  /**
+   * CSS custom properties to set on each top-level element moved into the
+   * target. The target itself is left untouched.
+   */
+  cssVariables?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -62,6 +67,19 @@ export interface PortalResult {
   readonly disposed: boolean;
 }
 
+/** Set CSS custom properties on one element without touching its parent. */
+function applyCssVariables(
+  element: Element,
+  cssVariables: Readonly<Record<string, string>> | undefined,
+): void {
+  if (cssVariables === undefined) return;
+  const style = (element as HTMLElement).style;
+  if (style === undefined) return;
+  for (const [name, value] of Object.entries(cssVariables)) {
+    style.setProperty(name, value);
+  }
+}
+
 /**
  * Render `content` into another part of the document: the template's
  * rendered nodes are MOVED (same Node objects, bindings intact) into
@@ -78,8 +96,12 @@ export interface PortalResult {
  */
 export function portal(content: TemplateResult, options?: PortalOptions): PortalResult {
   const target = options?.target ?? document.body;
+  const cssVariables = options?.cssVariables;
   const nodes = [...content.fragment.childNodes];
-  for (const node of nodes) target.appendChild(node);
+  for (const node of nodes) {
+    if (node.nodeType === 1) applyCssVariables(node as Element, cssVariables);
+    target.appendChild(node);
+  }
 
   let isDisposed = false;
   const teardown = (): void => {
@@ -151,6 +173,11 @@ export interface OverlayOptions {
   padding?: number;
   /** Element the overlay content is portalled into. Default `document.body`. */
   target?: Element;
+  /**
+   * CSS custom properties to set on the overlay wrapper and each top-level
+   * content element. The portal target itself is left untouched.
+   */
+  cssVariables?: Readonly<Record<string, string>>;
   /**
    * CSS `position` applied to the overlay element. Defaults to `"fixed"`;
    * use `"absolute"` when the overlay is positioned against a containing
@@ -394,6 +421,7 @@ export function overlay(
   const gap = options?.gap ?? 0;
   const padding = options?.padding ?? 0;
   const mode = options?.position ?? "fixed";
+  const cssVariables = options?.cssVariables;
   const measure =
     options?.measure ??
     ((): OverlayMeasurement => {
@@ -436,7 +464,11 @@ export function overlay(
   // `z-index: auto`, so a layer on the content can never out-paint sibling
   // stacking contexts — the wrapper gets a default layer of its own.
   element.style.zIndex = String(options?.zIndex ?? 1000);
-  const handle = portal(content, { target: element });
+  applyCssVariables(element, cssVariables);
+  const handle = portal(content, {
+    target: element,
+    ...(cssVariables !== undefined ? { cssVariables } : {}),
+  });
   target.appendChild(element);
 
   let last: OverlayPosition | null = null;

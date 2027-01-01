@@ -16,7 +16,7 @@ import { html, type TemplateResult } from "@orditojs/core";
 import { formatValue } from "./format.ts";
 import { niceMax, niceTicks, timeTicks } from "./ticks.ts";
 import { svgPart, svgRoot } from "./svg.ts";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 import type { Cell, ChartData, Column, LooseFormat } from "./types.ts";
 
 /** One series on the chart. */
@@ -166,7 +166,7 @@ function lane(opts: {
 
 	return svgRoot`<svg
 		viewBox=${`0 0 ${W} ${H}`}
-		style="width:100%;height:auto;display:block"
+		style=${`width:100%;height:auto;display:block;font-family:${CHART_FONT_FAMILY}`}
 		role="img"
 		aria-label=${columns.map(({ col }) => col.label).join(", ")}
 		ref=${(el: Element | null) => {
@@ -260,7 +260,7 @@ function xyChart(options: XYChartOptions, mark: Mark): TemplateResult {
 
 	// The root style is one whole-attribute interpolation (core forbids partial
 	// attribute interpolations), written through CSSOM so strict-CSP hosts accept it.
-	const rootStyle = `font-variant-numeric:tabular-nums;min-width:0${options.style === undefined ? "" : `;${options.style}`}`;
+	const rootStyle = `font-family:${CHART_FONT_FAMILY};font-variant-numeric:tabular-nums;min-width:0${options.style === undefined ? "" : `;${options.style}`}`;
 	return html`<div
 		style=${rootStyle}
 		class=${options.class}

@@ -11,7 +11,7 @@
  * primitives.
  */
 import { html, type TemplateResult } from "@orditojs/core";
-import { applyChartVars, autoTheme, type ChartTheme } from "./theme.ts";
+import { applyChartVars, autoTheme, CHART_FONT_FAMILY, type ChartTheme } from "./theme.ts";
 
 /** Which grid a panel belongs to. */
 export type PanelKind = "metric" | "chart";
@@ -101,7 +101,7 @@ export function compositionChart(options: CompositionOptions): TemplateResult {
 
 	// The root style is one whole-attribute interpolation (core forbids partial
 	// attribute interpolations), written through CSSOM so strict-CSP hosts accept it.
-	const rootStyle = `font-variant-numeric:tabular-nums;font-size:13px;line-height:1.4${options.style === undefined ? "" : `;${options.style}`}`;
+	const rootStyle = `font-family:${CHART_FONT_FAMILY};font-variant-numeric:tabular-nums;font-size:13px;line-height:1.4${options.style === undefined ? "" : `;${options.style}`}`;
 
 	return html`<section
 		style=${rootStyle}

@@ -33,6 +33,8 @@ The [documentation home](docs/index.md) contains the [getting started guide](doc
 
 The [contribution policy](CONTRIBUTING.md) explains how to propose changes through issues and when pull requests are authorized.
 
+Host integration: [host theming](docs/host-theming.md), [agent checklist](docs/agent-host-integration.md), [Pi Roam recipe](docs/recipes/pi-roam.md), and [Kibana/EUI recipe](docs/recipes/kibana-eui.md).
+
 ## The model
 
 Three layers, one graph:

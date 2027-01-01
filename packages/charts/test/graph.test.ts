@@ -175,8 +175,9 @@ test("graphChart provides theme-aware default styling and active states", async 
 	const title = host.querySelector(".ordito-graph-node-title")!;
 	assert.equal(rect.getAttribute("fill"), "var(--ordito-chart-surface, #101010)");
 	assert.equal(rect.getAttribute("stroke"), "var(--ordito-chart-border, #222222)");
-	assert.equal(path.getAttribute("stroke"), "rgba(127,127,127,0.18)");
+	assert.equal(path.getAttribute("stroke"), "var(--ordito-chart-grid, rgba(127,127,127,0.18))");
 	assert.equal(title.getAttribute("fill"), "var(--ordito-chart-ink, currentColor)");
+	assert.equal((host.querySelector("svg") as SVGElement).style.fontFamily, "var(--ordito-chart-font, inherit)");
 
 	active.set(true);
 	await settle();
