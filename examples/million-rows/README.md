@@ -80,7 +80,7 @@ node examples/million-rows/scripts/generate-data.mjs \
 
 ```sh
 node examples/million-rows/scripts/generate-data.mjs   # once for the full demo
-node --test examples/million-rows/test/
+node --test "examples/million-rows/test/*.test.mjs"
 ```
 
 - `test/engine.test.mjs` — pure, DOM-free: generator determinism, dataset
