@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="A one-million-row typed-array data explorer built with ordito." />
+  <title>ordito — 1,000,000-row typed-array explorer</title>
+  <script src="/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="src/style.css" />
+  <!-- The standalone server serves this adapter from /ordito-core.js. The
+       website already provides the same URL as its pinned core facade. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "@orditojs/core": "/ordito-core.js"
+      }
+    }
+  </script>
+  <link rel="icon" href="data:," />
+</head>
+<body class="million-rows-body">
+  <div
+    id="app"
+    data-ordito-explorer
+    data-testid="million-rows-explorer"
+    data-telemetry-url="data/telemetry.bin"
+  ></div>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

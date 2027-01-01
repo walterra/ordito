@@ -1,0 +1,4 @@
+# Generated dataset (recreate with `node scripts/generate-data.mjs`)
+data/*.bin
+# pnpm workspace install (test-only deps)
+node_modules/
