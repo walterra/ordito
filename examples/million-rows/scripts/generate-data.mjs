@@ -22,7 +22,7 @@
 
 import { encodeTable, table } from "@orditojs/core";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Default reading count for the demo dataset. */
@@ -171,16 +171,39 @@ export function datasetStats(columns) {
 // --- CLI entry -------------------------------------------------------------
 
 const here = dirname(fileURLToPath(import.meta.url));
-const outPath = join(here, "..", "data", "telemetry.bin");
+const defaultOutPath = join(here, "..", "data", "telemetry.bin");
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const columns = generate(ROW_COUNT);
+function cliOptions(argv) {
+  let rows = ROW_COUNT;
+  let out = defaultOutPath;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--rows" || arg.startsWith("--rows=")) {
+      rows = Number(arg === "--rows" ? argv[++i] : arg.slice("--rows=".length));
+    } else if (arg === "--out" || arg.startsWith("--out=")) {
+      out = resolve(arg === "--out" ? argv[++i] : arg.slice("--out=".length));
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
+  }
+  if (!Number.isInteger(rows) || rows < 1) {
+    throw new Error("--rows must be a positive integer");
+  }
+  return { rows, out };
+}
+
+const isMain = process.argv[1] !== undefined &&
+  fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+
+if (isMain) {
+  const { rows, out } = cliOptions(process.argv.slice(2));
+  const columns = generate(rows);
   const bytes = encodeTelemetry(columns);
 
-  mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, Buffer.from(bytes));
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, Buffer.from(bytes));
 
-  console.log(`generated ${outPath}`);
+  console.log(`generated ${out}`);
   const stats = datasetStats(columns);
   console.log(`  rows:      ${stats.rows.toLocaleString("en-US")}`);
   console.log(`  size:      ${(bytes.byteLength / 1024 / 1024).toFixed(2)} MiB`);

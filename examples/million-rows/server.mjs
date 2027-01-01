@@ -83,7 +83,8 @@ function resolveFile(pathname) {
   return { file };
 }
 
-const server = createServer(async (req, res) => {
+export function createDemoServer() {
+  return createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     // decodeURIComponent may introduce ".."; resolveFile re-checks after resolve.
@@ -117,8 +118,15 @@ const server = createServer(async (req, res) => {
     res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
     res.end(String(err));
   }
-});
+  });
+}
 
-server.listen(PORT, () => {
-  console.log(`ordito million-rows explorer → http://localhost:${PORT}/`);
-});
+const isMain = process.argv[1] !== undefined &&
+  fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+
+if (isMain) {
+  const server = createDemoServer();
+  server.listen(PORT, () => {
+    console.log(`ordito million-rows explorer → http://localhost:${PORT}/`);
+  });
+}

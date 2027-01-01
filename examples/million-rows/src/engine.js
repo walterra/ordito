@@ -14,14 +14,20 @@
 export const COLUMNS = [
   { key: "id", label: "row", width: 90, numeric: true },
   { key: "ts", label: "time", width: 168, numeric: true },
-  { key: "sensor", label: "sensor", width: 84, numeric: true },
-  { key: "site", label: "site", width: 64, numeric: true },
-  { key: "value", label: "value", width: 92, numeric: true },
-  { key: "status", label: "status", width: 84, numeric: true },
+  { key: "sensor", label: "sensor", width: 104, numeric: true },
+  { key: "site", label: "site", width: 82, numeric: true },
+  { key: "value", label: "value", width: 100, numeric: true },
+  { key: "status", label: "status", width: 104, numeric: true },
 ];
 
 export const STATUS_LABELS = ["ok", "warn", "fault"];
-export const STATUS_COLORS = ["#3fb27f", "#e0a63f", "#e05252"];
+// Presentation tokens live in the host theme; the fallbacks keep the pure
+// engine usable on its own and in the standalone example.
+export const STATUS_COLORS = [
+  "var(--mr-ok, #8fb4c7)",
+  "var(--mr-warn, #f0a32b)",
+  "var(--mr-error, #f28c8c)",
+];
 
 /** A filter: an immutable record; `null` means "unrestricted". */
 export function defaultFilter() {

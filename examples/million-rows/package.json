@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "generate": "node scripts/generate-data.mjs",
+    "prepare:static": "node scripts/prepare-static.mjs",
     "start": "node server.mjs",
     "test": "node --test test/"
   },

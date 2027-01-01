@@ -12,13 +12,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { JSDOM } from "jsdom";
+import { waitFor } from "@orditojs/core/testing";
 import { generate, encodeTelemetry } from "../scripts/generate-data.mjs";
 
 const ROWS = 20_000;
 
 test("the explorer app boots, filters, and sorts in a DOM", async () => {
-  // --- a browser-shaped global environment ---------------------------------
-  const dom = new JSDOM(`<!doctype html><html><body><div id="app"></div></body></html>`, {
+  const dom = new JSDOM(`<!doctype html><html><body><div id="app" data-ordito-explorer data-telemetry-url="data/telemetry.bin"></div></body></html>`, {
     url: "http://localhost:4173/",
     pretendToBeVisual: true,
   });
@@ -41,28 +41,35 @@ test("the explorer app boots, filters, and sorts in a DOM", async () => {
       globalThis[key] = dom.window[key];
     }
   }
+
   // fetch(): serve a small generated dataset from the real encoder.
   const bytes = encodeTelemetry(generate(ROWS));
   const savedFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response(bytes, {
+  globalThis.fetch = async (url) => {
+    assert.equal(url, "data/telemetry.bin");
+    return new Response(bytes, {
       status: 200,
       headers: { "content-length": String(bytes.byteLength) },
     });
+  };
 
+  let disposeAllExplorers = () => {};
   try {
-    // --- boot the app -------------------------------------------------------
-    await import("../src/app.js");
+    const appModule = await import("../src/app.js");
+    disposeAllExplorers = appModule.disposeAllExplorers;
 
     const doc = dom.window.document;
     const app = doc.getElementById("app");
-    // Wait for the resource to settle and effects to flush.
-    let rows = [];
-    for (let i = 0; i < 200; i++) {
-      await new Promise((r) => setTimeout(r, 10));
-      rows = [...app.querySelectorAll(".row")];
-      if (rows.length > 0) break;
-    }
+    await waitFor(() => app.querySelectorAll('[data-testid="row"]').length > 0, {
+      timeout: 4000,
+    });
+
+    // Stable hooks are part of the dual-use contract for browser e2e tests.
+    assert.equal(app.getAttribute("data-testid"), "million-rows-explorer");
+    assert.equal(app.getAttribute("aria-busy"), "false");
+    assert.equal(app.querySelector('[data-testid="resource-state"]').textContent, "ready");
+    assert.ok(app.querySelector('[data-testid="table-scroll"]'));
+    assert.ok(app.querySelector('[data-testid="row"]').hasAttribute("data-row-id"));
 
     // Structure.
     assert.ok(app.querySelector("h1"), "title rendered");
@@ -71,59 +78,56 @@ test("the explorer app boots, filters, and sorts in a DOM", async () => {
     assert.equal(app.querySelectorAll(".chip").length, 3, "three status chips");
 
     // The virtualized table rendered only a window of rows, not 20k.
+    const rows = [...app.querySelectorAll('[data-testid="row"]')];
     assert.ok(rows.length > 0, "windowed rows rendered");
     assert.ok(rows.length < 200, `only a window of rows is in the DOM (${rows.length})`);
 
-    // The HUD reports the dataset.
-    const hud = app.querySelector(".hud").textContent;
+    // The HUD reports the dataset and the latest resource state.
+    const hud = app.querySelector('[data-testid="perf-hud"]').textContent;
     assert.match(hud, /20,000 rows/);
     assert.match(hud, /decode/);
+    assert.match(hud, /resource\s+ready/);
 
-    const matchLine = () => app.querySelector(".match-line").textContent;
+    const matchLine = () => app.querySelector('[data-testid="match-line"]').textContent;
     assert.match(matchLine(), /20,000 \/ 20,000 rows/);
 
     // --- filter by value: every visible row respects the bound ---------------
-    const minInput = app.querySelector('input[aria-label="min value"]');
+    const minInput = app.querySelector('[data-testid="filter-min"]');
     minInput.value = "45";
     minInput.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    for (let i = 0; i < 100; i++) {
-      await new Promise((r) => setTimeout(r, 10));
-      if (!matchLine().includes("20,000 / 20,000")) break;
-    }
-    assert.doesNotMatch(matchLine(), /20,000 \/ 20,000/, "match count shrank");
-    const values = [...app.querySelectorAll(".row .num")].map((el) =>
-      Number(el.textContent),
-    );
-    assert.ok(values.length > 0, "rows still rendered after filtering");
-    assert.ok(values.every((v) => v >= 45), `all visible values >= 45 (${values.join(",")})`);
+    await waitFor(() => {
+      const values = [...app.querySelectorAll('[data-testid="row"] .num')].map((el) =>
+        Number(el.textContent),
+      );
+      return !matchLine().includes("20,000 / 20,000") && values.length > 0 &&
+        values.every((value) => value >= 45);
+    });
 
     // --- status chip toggles off a class -------------------------------------
-    const faultChip = [...app.querySelectorAll(".chip")].find((c) =>
-      c.textContent.includes("fault"),
-    );
+    const faultChip = app.querySelector('[data-testid="status-fault"]');
     assert.match(faultChip.className, /\bon\b/, "fault chip starts on");
     faultChip.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 30));
-    assert.match(faultChip.className, /\boff\b/, "fault chip toggled off");
-    const statuses = [...app.querySelectorAll(".row > span:last-child")].map((el) =>
-      el.textContent.trim(),
+    await waitFor(() =>
+      faultChip.classList.contains("off") &&
+      ![...app.querySelectorAll('[data-testid="row-status"]')].some((el) =>
+        el.textContent.includes("fault"),
+      ),
     );
-    assert.ok(!statuses.includes("fault"), "no fault rows visible");
 
     // --- sort: clicking a header flips the mark and re-renders ---------------
-    const valueHeader = [...app.querySelectorAll(".th")].find((h) =>
-      h.textContent.includes("value"),
-    );
+    const valueHeader = app.querySelector('[data-testid="sort-value"]');
     valueHeader.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 30));
-    const mark = valueHeader.querySelector(".mark");
-    assert.match(mark.className, /\bon\b/, "value header shows the active sort");
-    assert.match(mark.textContent, /[↑↓]/);
+    await waitFor(() => {
+      const mark = valueHeader.querySelector(".mark");
+      return mark.classList.contains("on") && /[↑↓]/.test(mark.textContent);
+    });
   } finally {
+    disposeAllExplorers();
     globalThis.fetch = savedFetch;
     for (const key of Object.keys(saved)) {
       if (saved[key] === undefined) delete globalThis[key];
       else globalThis[key] = saved[key];
     }
+    dom.window.close();
   }
 });
