@@ -14,7 +14,8 @@ bundler, no chart/table library, no vDOM, no runtime dependencies.
   (`encodeTable`). The browser `fetch`es it and `decodeTable()`s it into
   **zero-copy typed-array views** over a single `ArrayBuffer`.
 - **Current ordito APIs.** The example is rebased onto current `main` and uses
-  `Resource.fetching` for reactive loading/refresh state. The immutable dataset
+  `Resource.fetching` for reactive loading/refresh state, plus streamed byte
+  progress with an indeterminate spinner fallback. The immutable dataset
   uses `swr: Infinity` so an idle explorer does not refetch a 26.7 MiB buffer;
   the refresh button still exercises `resource().refresh()` and the fetching
   flag. `effectScope()` and mount disposers make repeated mounts safe.
@@ -92,6 +93,8 @@ node --test "examples/million-rows/test/*.test.mjs"
   It uses `waitFor()` rather than fixed sleeps.
 - `test/resource-state.test.mjs` — verifies `Resource.fetching` during the
   initial load and a manual refresh, and checks clean mount disposal.
+- `test/loading-progress.test.mjs` — verifies streamed byte progress updates
+  in place and the indeterminate spinner fallback for non-streaming responses.
 - `test/prepare-static.test.mjs` — verifies both static preparation modes,
   including the website import map and self-contained asset output.
 - `test/server.test.mjs` — verifies the importable development server and its
@@ -104,6 +107,7 @@ on generated class names or row positions:
 | --- | --- |
 | `[data-testid="million-rows-explorer"]` | mounted root; also has `aria-busy` and `data-fetching` |
 | `[data-testid="loading"]`, `[data-testid="error"]` | resource states |
+| `[data-testid="loading-progress"]`, `[data-testid="loading-spinner"]` | download progress and fallback activity |
 | `[data-testid="resource-state"]` | `ready` / `refreshing` |
 | `[data-testid="row"]`, `[data-row-id]` | visible virtualized rows and stable identity |
 | `[data-testid="match-count"]`, `[data-testid="match-line"]` | query result counts |
