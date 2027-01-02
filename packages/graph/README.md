@@ -142,10 +142,13 @@ A view disposes a graph it created from snapshot/collection input. A caller-supp
 model and SVG APIs. It contains fixed, workflow-like nodes and edges with
 stable ids, labels, statuses, wider spacing, explicit SVG paths, inferred
 boundary-to-boundary edges, application waypoint routes, a dead-letter/retry
-path, and a rollback path. Both example hosts are scroll containers and both
-SVGs use `responsive: false`; the static view is 1580×450 rather than being
-scaled down to a narrow host. It is fixture data, not a Pi Roam adapter or a
-public package export; the example is intentionally kept outside the published
+path, and a rollback path. Both example hosts are scroll containers. The
+interactive SVG is responsive and fills its host; the static view uses
+`responsive: false` and is 1580×450 rather than being scaled down to a narrow
+host. The two views use separate graph instances subscribed to the same
+fixture source, so interactive pan/zoom does not move the static view while
+status edits remain synchronized. It is fixture data, not a Pi Roam adapter or
+a public package export; the example is intentionally kept outside the published
 `dist`/`src` package entry points.
 
 From `packages/graph`, the example can mount both representations:
@@ -162,7 +165,7 @@ fixture.interactive.graph.zoom(1.2, { x: 300, y: 150 });
 fixture.setStatus("test-integration", "succeeded"); // fixture-only edit
 
 fixture.readOnly.mode; // "static": complete snapshot, no interaction listeners
-fixture.dispose();     // disposes both views and the fixture-owned graph
+fixture.dispose();     // disposes both views and both fixture-owned graphs
 ```
 
 Use `createSdlcFixture()` when only the reactive model is needed. The example's

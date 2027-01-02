@@ -117,6 +117,7 @@ test("mounted SDLC fixture exercises SVG selection, hover, reactive status, and 
   assert.equal(fixture.interactive.element.namespaceURI, GRAPH_SVG_NAMESPACE);
   assert.equal(fixture.interactive.element.getAttribute("data-graph-mode"), "interactive");
   assert.equal(fixture.interactive.element.getAttribute("data-graph-windowing"), "true");
+  assert.notEqual(fixture.readOnly.graph, fixture.graph, "the views own independent viewports");
   const initialIds = nodeIds(env.interactiveParent);
   assert.ok(initialIds.includes("plan"));
   assert.ok(!initialIds.includes("deploy-production"), "off-window nodes are culled");
@@ -139,7 +140,14 @@ test("mounted SDLC fixture exercises SVG selection, hover, reactive status, and 
     node(env, "test-integration").querySelector(".ordito-graph-node-status")?.textContent ?? "",
     /✓ succeeded/,
   );
+  assert.match(
+    node(env, "test-integration", env.readOnlyParent).querySelector(".ordito-graph-node-status")?.textContent ?? "",
+    /✓ succeeded/,
+    "the independent static graph receives the same reactive fixture update",
+  );
 
+  const staticViewport = fixture.readOnly.graph.viewport();
+  const staticTransform = fixture.readOnly.element.querySelector("[data-graph-viewport]")?.getAttribute("transform");
   batch(() => fixture.graph.pan(-600, 0));
   await settle();
   assert.ok(nodeIds(env.interactiveParent).includes("deploy-production"));
@@ -148,9 +156,18 @@ test("mounted SDLC fixture exercises SVG selection, hover, reactive status, and 
   assert.ok(fixture.interactive.visibleNodes().length < fixture.graph.nodes().length);
 
   fixture.graph.zoom(1.2, { x: 300, y: 150 });
+  await settle();
   assert.equal(fixture.graph.viewport().scale, 1.2);
+  assert.deepEqual(fixture.readOnly.graph.viewport(), staticViewport, "interactive zoom does not move the static view");
+  assert.equal(
+    fixture.readOnly.element.querySelector("[data-graph-viewport]")?.getAttribute("transform"),
+    staticTransform,
+    "the static SVG transform stays unchanged",
+  );
   fixture.graph.resetViewport();
+  await settle();
   assert.deepEqual(fixture.graph.viewport(), { x: 0, y: 0, scale: 1 });
+  assert.deepEqual(fixture.readOnly.graph.viewport(), staticViewport);
 });
 
 test("SDLC fixture provides a complete static/read-only representation", (t) => {
@@ -173,11 +190,14 @@ test("SDLC fixture provides a complete static/read-only representation", (t) => 
   assert.equal(fixture.graph.selected(), null, "static nodes have no selection handler");
 });
 
-test("static fixture remains fixed-size and its rendered labels clear labels and nodes", (t) => {
+test("interactive fixture fills its host while the static fixture remains fixed-size and readable", (t) => {
   const env = setup(t);
   const fixture = mountSdlcFixture(env.interactiveParent, env.readOnlyParent);
   t.after(() => fixture.dispose());
 
+  assert.equal(fixture.interactive.element.getAttribute("data-graph-responsive"), "true");
+  assert.match(fixture.interactive.element.getAttribute("style") ?? "", /width:\s*100%/);
+  assert.match(fixture.interactive.element.getAttribute("style") ?? "", /height:\s*auto/);
   assert.equal(fixture.readOnly.element.getAttribute("data-graph-responsive"), "false");
   assert.match(fixture.readOnly.element.getAttribute("style") ?? "", /width:\s*1580px/);
   assert.match(fixture.readOnly.element.getAttribute("style") ?? "", /height:\s*450px/);

@@ -321,20 +321,22 @@ export interface MountedSdlcFixture extends SdlcFixture {
     SdlcFixtureNodeMetadata,
     SdlcFixtureEdgeMetadata
   >;
-  /** Dispose both views and the caller-owned fixture graph. Idempotent. */
+  /** Dispose both views and both fixture-owned graphs. Idempotent. */
   dispose(): void;
 }
 
 /**
  * Mount the two representations used by the example and its browser check.
- * Both hosts are scroll containers because the fixture deliberately uses
- * fixed-size SVGs rather than shrinking wide content to fit a narrow host.
+ * The interactive SVG fills its host; the static SVG stays fixed-size so a
+ * narrow host can scroll without shrinking its labels. Each view has its own
+ * graph/viewport, while both subscribe to the same reactive fixture source.
  */
 export function mountSdlcFixture(
   interactiveParent: Element,
   readOnlyParent: Element,
 ): MountedSdlcFixture {
   const fixture = createSdlcFixture();
+  const readOnlyGraph = createGraph(fixture.source);
   let interactive: GraphSvgView<
     SdlcFixtureNodeMetadata,
     SdlcFixtureEdgeMetadata
@@ -354,10 +356,10 @@ export function mountSdlcFixture(
       instructions: "Arrow keys move between nodes; Shift+arrows pan; +/- zoom; 0 resets.",
       width: 640,
       height: 340,
-      responsive: false,
+      responsive: true,
       windowing: { overscan: 80 },
     });
-    readOnly = mountGraphSvg(fixture.graph, readOnlyParent, {
+    readOnly = mountGraphSvg(readOnlyGraph, readOnlyParent, {
       mode: "static",
       title: "SDLC-shaped graph fixture (read-only)",
       description: "Complete static representation of the deterministic fixture snapshot.",
@@ -368,19 +370,28 @@ export function mountSdlcFixture(
   } catch (error) {
     interactive?.dispose();
     readOnly?.dispose();
+    readOnlyGraph.dispose();
     fixture.graph.dispose();
     throw error;
   }
 
   const interactiveView = interactive!;
   const readOnlyView = readOnly!;
+  const reset = fixture.reset;
   return {
     ...fixture,
     interactive: interactiveView,
     readOnly: readOnlyView,
+    reset() {
+      reset();
+      readOnlyGraph.resetViewport();
+      readOnlyGraph.select(null);
+      readOnlyGraph.hover(null);
+    },
     dispose() {
       interactiveView.dispose();
       readOnlyView.dispose();
+      readOnlyGraph.dispose();
       fixture.graph.dispose();
     },
   };
