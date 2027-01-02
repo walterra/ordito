@@ -84,6 +84,34 @@ function dimension(value: number | undefined, fallback: number, name: string): n
   return result;
 }
 
+function normalizePoint(value: GraphPoint | undefined, name: string): GraphPoint | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object") {
+    throw new TypeError(`ordito graph: ${name} must contain finite x and y values`);
+  }
+  return {
+    x: finite(value.x, `${name} x`),
+    y: finite(value.y, `${name} y`),
+  };
+}
+
+function normalizeWaypoints(
+  value: readonly GraphPoint[] | undefined,
+  edgeId: string,
+): readonly GraphPoint[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new TypeError(`ordito graph: edge ${edgeId} waypoints must be an array`);
+  }
+  return value.map((waypoint, index) => {
+    const normalized = normalizePoint(waypoint, `edge ${edgeId} waypoint ${index}`);
+    if (normalized === undefined) {
+      throw new TypeError(`ordito graph: edge ${edgeId} waypoint ${index} must be a point`);
+    }
+    return normalized;
+  });
+}
+
 function normalizeNode<M>(input: GraphNodeInput<M>): GraphNode<M> {
   assertId(input.id, "node");
   return {
@@ -118,11 +146,21 @@ function normalizeEdge<M>(
   if (!nodeIds.has(input.to)) {
     throw new Error(`ordito graph: edge ${id} references unknown target node: ${input.to}`);
   }
+  const waypoints = normalizeWaypoints(input.waypoints, id);
+  const labelPosition = normalizePoint(input.labelPosition, `edge ${id} labelPosition`);
+  const labelOffset = normalizePoint(input.labelOffset, `edge ${id} labelOffset`);
+  if (input.labelVisible !== undefined && typeof input.labelVisible !== "boolean") {
+    throw new TypeError(`ordito graph: edge ${id} labelVisible must be a boolean`);
+  }
   return {
     id,
     from: input.from,
     to: input.to,
     ...(input.path !== undefined ? { path: input.path } : {}),
+    ...(waypoints !== undefined ? { waypoints } : {}),
+    ...(labelPosition !== undefined ? { labelPosition } : {}),
+    ...(labelOffset !== undefined ? { labelOffset } : {}),
+    ...(input.labelVisible !== undefined ? { labelVisible: input.labelVisible } : {}),
     ...(input.label !== undefined ? { label: input.label } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
@@ -173,12 +211,32 @@ function sameNode<N>(a: GraphNode<N>, b: GraphNode<N>): boolean {
   );
 }
 
+function samePoint(a: GraphPoint | undefined, b: GraphPoint | undefined): boolean {
+  return a === b || (a !== undefined && b !== undefined && a.x === b.x && a.y === b.y);
+}
+
+function sameWaypoints(
+  a: readonly GraphPoint[] | undefined,
+  b: readonly GraphPoint[] | undefined,
+): boolean {
+  return a === b || (
+    a !== undefined &&
+    b !== undefined &&
+    a.length === b.length &&
+    a.every((point, index) => samePoint(point, b[index]))
+  );
+}
+
 function sameEdge<E>(a: GraphEdge<E>, b: GraphEdge<E>): boolean {
   return (
     a.id === b.id &&
     a.from === b.from &&
     a.to === b.to &&
     a.path === b.path &&
+    sameWaypoints(a.waypoints, b.waypoints) &&
+    samePoint(a.labelPosition, b.labelPosition) &&
+    samePoint(a.labelOffset, b.labelOffset) &&
+    a.labelVisible === b.labelVisible &&
     Object.is(a.label, b.label) &&
     a.status === b.status &&
     Object.is(a.metadata, b.metadata)

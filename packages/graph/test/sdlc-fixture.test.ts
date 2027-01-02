@@ -91,7 +91,7 @@ test("SDLC fixture data has stable ids, statuses, labels, and explicit/inferred 
   assert.equal(fixture.graph.node("dead-letter")?.status, "failed");
   assert.equal(fixture.graph.node("rollback")?.status, "cancelled");
   assert.equal(fixture.graph.edge("plan->build")?.from, "plan", "omitted edge id is inferred");
-  assert.equal(fixture.graph.edge("build-to-unit")?.path, "M 370 72 C 395 72 395 52 420 52");
+  assert.equal(fixture.graph.edge("build-to-unit")?.path, "M 400 102 C 440 102 460 62 500 62");
   assert.equal(fixture.graph.edge("build-to-integration")?.path, undefined, "other edges use inferred geometry");
   assert.equal(fixture.graph.edge("retry-after-dead-letter")?.metadata?.kind, "retry");
 
@@ -172,3 +172,99 @@ test("SDLC fixture provides a complete static/read-only representation", (t) => 
   click(env, node(env, "plan", env.readOnlyParent));
   assert.equal(fixture.graph.selected(), null, "static nodes have no selection handler");
 });
+
+test("static fixture remains fixed-size and its rendered labels clear labels and nodes", (t) => {
+  const env = setup(t);
+  const fixture = mountSdlcFixture(env.interactiveParent, env.readOnlyParent);
+  t.after(() => fixture.dispose());
+
+  assert.equal(fixture.readOnly.element.getAttribute("data-graph-responsive"), "false");
+  assert.match(fixture.readOnly.element.getAttribute("style") ?? "", /width:\s*1580px/);
+  assert.match(fixture.readOnly.element.getAttribute("style") ?? "", /height:\s*450px/);
+  assert.equal((env.readOnlyParent as HTMLElement).style.overflow, "auto");
+
+  const labels = edgeLabelBoxes(env.readOnlyParent);
+  for (let first = 0; first < labels.length; first += 1) {
+    for (let second = first + 1; second < labels.length; second += 1) {
+      assert.equal(
+        boxesOverlap(labels[first]!, labels[second]!, 2),
+        false,
+        `${labels[first]!.id} and ${labels[second]!.id} labels must not overlap`,
+      );
+    }
+    for (const node of nodeBoxes(env.readOnlyParent)) {
+      assert.equal(
+        boxesOverlap(labels[first]!, node, 5),
+        false,
+        `${labels[first]!.id} label must clear ${node.id}`,
+      );
+    }
+  }
+  const retry = labels.find((box) => box.id === "retry-after-dead-letter")!;
+  const deadLetter = labels.find((box) => box.id === "integration-to-dead-letter")!;
+  assert.notEqual(`${retry.x},${retry.y}`, `${deadLetter.x},${deadLetter.y}`);
+});
+
+interface TestBox {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+function boxesOverlap(a: TestBox, b: TestBox, padding = 0): boolean {
+  return (
+    Math.min(a.right + padding, b.right) - Math.max(a.left - padding, b.left) > 0 &&
+    Math.min(a.bottom + padding, b.bottom) - Math.max(a.top - padding, b.top) > 0
+  );
+}
+
+function edgeLabelBoxes(parent: Element): TestBox[] {
+  return Array.from(parent.querySelectorAll<SVGGElement>("[data-edge-id]")).map((edge) => {
+    const label = edge.querySelector(".ordito-graph-edge-label")!;
+    const status = edge.querySelector(".ordito-graph-edge-status")!;
+    const labelText = label.textContent ?? "";
+    const statusText = status.textContent ?? "";
+    const x = Number(label.getAttribute("x"));
+    const labelY = Number(label.getAttribute("y"));
+    const statusY = Number(status.getAttribute("y"));
+    const hasLabel = labelText.length > 0;
+    const hasStatus = statusText.length > 0;
+    const y = hasLabel && hasStatus
+      ? (labelY + statusY) / 2
+      : hasLabel ? labelY - 12 * 0.35 : statusY - 12 * 0.35;
+    const width = Math.max(labelText.length, statusText.length) * 12 * 0.58 + 8;
+    const height = (Number(hasLabel) + Number(hasStatus)) * 14 + 8;
+    return {
+      id: edge.getAttribute("data-edge-id")!,
+      x,
+      y,
+      left: x - width / 2,
+      right: x + width / 2,
+      top: y - height / 2,
+      bottom: y + height / 2,
+    };
+  });
+}
+
+function nodeBoxes(parent: Element): TestBox[] {
+  return Array.from(parent.querySelectorAll<SVGGElement>("[data-node-id]")).map((node) => {
+    const rect = node.querySelector("rect")!;
+    const x = Number(rect.getAttribute("x"));
+    const y = Number(rect.getAttribute("y"));
+    const width = Number(rect.getAttribute("width"));
+    const height = Number(rect.getAttribute("height"));
+    return {
+      id: node.getAttribute("data-node-id")!,
+      x: x + width / 2,
+      y: y + height / 2,
+      left: x,
+      right: x + width,
+      top: y,
+      bottom: y + height,
+    };
+  });
+}

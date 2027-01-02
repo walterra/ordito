@@ -42,8 +42,20 @@ export interface GraphEdge<M = unknown> {
   readonly id: GraphId;
   readonly from: GraphId;
   readonly to: GraphId;
-  /** Optional explicit SVG path. When omitted, the SVG view infers a straight boundary-to-boundary path. */
+  /**
+   * Optional explicit SVG path. When supplied, the path is preserved verbatim.
+   * When omitted, the SVG view infers a boundary-to-boundary route; parallel
+   * and opposite-direction edges, and self-loops, are separated deterministically.
+   */
   readonly path?: string;
+  /** Optional application-supplied intermediate world points for a routed edge. */
+  readonly waypoints?: readonly GraphPoint[];
+  /** Optional world-space center for the edge label/status group. */
+  readonly labelPosition?: GraphPoint;
+  /** Optional world-space offset from the automatic edge-label anchor. */
+  readonly labelOffset?: GraphPoint;
+  /** Hide the edge label and status text when false. Defaults to true. */
+  readonly labelVisible?: boolean;
   readonly label?: unknown;
   readonly status?: string;
   readonly metadata?: M;
@@ -59,6 +71,14 @@ export interface GraphEdgeInput<M = unknown> {
   readonly to: GraphId;
   /** Optional explicit SVG path; endpoints are still validated by the model. */
   readonly path?: string;
+  /** Optional application-supplied intermediate world points for a routed edge. */
+  readonly waypoints?: readonly GraphPoint[];
+  /** Optional world-space center for the edge label/status group. */
+  readonly labelPosition?: GraphPoint;
+  /** Optional world-space offset from the automatic edge-label anchor. */
+  readonly labelOffset?: GraphPoint;
+  /** Hide the edge label and status text when false. Defaults to true. */
+  readonly labelVisible?: boolean;
   readonly label?: unknown;
   readonly status?: string;
   readonly metadata?: M;

@@ -336,6 +336,84 @@ test("graphSvg keeps core mount disposal semantics for raw templates", (t) => {
   assert.equal(env.host.querySelectorAll("svg").length, 1, "core mount leaves adopted DOM in place");
 });
 
+test("arrowheads, haloed labels, waypoint updates, visibility overrides, and fixed sizing are deterministic", async (t) => {
+  const env = setup(t);
+  const source = signal<GraphSnapshotInput>({
+    nodes: [a, b],
+    edges: [{
+      id: "route",
+      from: "a",
+      to: "b",
+      waypoints: [{ x: 150, y: 60 }],
+      label: "route",
+      status: "ready",
+    }],
+  });
+  const view = mountGraphSvg(source, env.host, {
+    width: 320,
+    height: 180,
+    responsive: false,
+    windowing: false,
+  });
+  t.after(() => view.dispose());
+
+  const marker = view.element.querySelector("marker[data-graph-arrowhead]");
+  assert.ok(marker !== null);
+  const edgeElement = edge(env, "route");
+  const path = edgeElement.querySelector(".ordito-graph-edge-path")!;
+  assert.match(path.getAttribute("d") ?? "", /L150 60/);
+  assert.equal(path.getAttribute("marker-end"), `url(#${marker.id})`);
+  assert.match(view.element.getAttribute("style") ?? "", /width:\s*320px/);
+  assert.match(view.element.getAttribute("style") ?? "", /height:\s*180px/);
+  assert.equal(view.element.getAttribute("data-graph-responsive"), "false");
+  for (const text of edgeElement.querySelectorAll(".ordito-graph-edge-label, .ordito-graph-edge-status")) {
+    assert.equal(text.getAttribute("paint-order"), "stroke");
+    assert.equal(text.getAttribute("stroke"), "white");
+    assert.equal(text.getAttribute("font-size"), "12");
+  }
+
+  batch(() => source.set({
+    nodes: [a, b],
+    edges: [{
+      id: "route",
+      from: "a",
+      to: "b",
+      waypoints: [{ x: 160, y: 70 }],
+      label: "route",
+      status: "ready",
+      labelVisible: false,
+    }],
+  }));
+  await settle();
+  assert.equal(edge(env, "route"), edgeElement, "routing and visibility updates retain edge DOM identity");
+  assert.match(path.getAttribute("d") ?? "", /L160 70/);
+  assert.equal(edgeElement.getAttribute("data-label-visible"), "false");
+  assert.equal(edgeElement.querySelector(".ordito-graph-edge-label")?.getAttribute("display"), "none");
+  assert.equal(edgeElement.querySelector(".ordito-graph-edge-status")?.getAttribute("display"), "none");
+
+  batch(() => source.set({
+    nodes: [a, b],
+    edges: [{
+      id: "route",
+      from: "a",
+      to: "b",
+      waypoints: [{ x: 160, y: 70 }],
+      label: "route",
+      status: "ready",
+      labelPosition: { x: 33, y: 44 },
+    }],
+  }));
+  await settle();
+  assert.equal(edgeElement.getAttribute("data-label-visible"), "true");
+  assert.equal(edgeElement.querySelector(".ordito-graph-edge-label")?.getAttribute("x"), "33");
+  assert.equal(edgeElement.querySelector(".ordito-graph-edge-label")?.getAttribute("y"), "37");
+
+  const responsiveView = mountGraphSvg({ nodes: [a] }, env.host, { responsive: true });
+  t.after(() => responsiveView.dispose());
+  assert.equal(responsiveView.element.getAttribute("data-graph-responsive"), "true");
+  assert.match(responsiveView.element.getAttribute("style") ?? "", /width:\s*100%/);
+});
+
 test("scope disposal tears down a view without disposing a caller-owned graph", (t) => {
   const env = setup(t);
   const graph = makeGraph();

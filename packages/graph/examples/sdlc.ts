@@ -43,13 +43,15 @@ export type SdlcFixtureSnapshot = GraphSnapshotInput<
  * A small, fixed SDLC-shaped snapshot with parallel branches, a human-gate
  * label, a dead-letter/retry path, and a rollback path. Edge ids are stable;
  * `plan->build` deliberately omits its id to exercise deterministic inference.
+ * The wider fixed layout and waypoint routes keep labels legible without
+ * asking the renderer to invent application layout.
  */
 export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
   nodes: [
     {
       id: "plan",
       x: 20,
-      y: 40,
+      y: 70,
       width: 150,
       height: 64,
       label: "Plan",
@@ -58,8 +60,8 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "build",
-      x: 220,
-      y: 40,
+      x: 250,
+      y: 70,
       width: 150,
       height: 64,
       label: "Build",
@@ -68,9 +70,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "test-unit",
-      x: 420,
-      y: 20,
-      width: 150,
+      x: 500,
+      y: 30,
+      width: 160,
       height: 64,
       label: "Unit tests",
       status: "succeeded",
@@ -78,9 +80,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "test-integration",
-      x: 420,
-      y: 130,
-      width: 150,
+      x: 500,
+      y: 170,
+      width: 160,
       height: 64,
       label: "Integration tests",
       status: "running",
@@ -88,9 +90,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "security-scan",
-      x: 420,
-      y: 240,
-      width: 150,
+      x: 500,
+      y: 310,
+      width: 160,
       height: 64,
       label: "Security scan",
       status: "blocked",
@@ -98,9 +100,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "approve-release",
-      x: 640,
-      y: 130,
-      width: 160,
+      x: 790,
+      y: 170,
+      width: 170,
       height: 64,
       label: "Release approval",
       status: "pending",
@@ -108,9 +110,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "dead-letter",
-      x: 640,
-      y: 280,
-      width: 150,
+      x: 790,
+      y: 350,
+      width: 160,
       height: 64,
       label: "Dead letter",
       status: "failed",
@@ -118,9 +120,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "deploy-staging",
-      x: 860,
-      y: 40,
-      width: 160,
+      x: 1080,
+      y: 50,
+      width: 170,
       height: 64,
       label: "Deploy staging",
       status: "ready",
@@ -128,9 +130,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "deploy-production",
-      x: 860,
-      y: 170,
-      width: 160,
+      x: 1080,
+      y: 210,
+      width: 170,
       height: 64,
       label: "Deploy production",
       status: "pending",
@@ -138,9 +140,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "verify-release",
-      x: 1080,
-      y: 100,
-      width: 160,
+      x: 1370,
+      y: 120,
+      width: 170,
       height: 64,
       label: "Verify release",
       status: "pending",
@@ -148,9 +150,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
     },
     {
       id: "rollback",
-      x: 1080,
-      y: 240,
-      width: 150,
+      x: 1370,
+      y: 300,
+      width: 160,
       height: 64,
       label: "Rollback",
       status: "cancelled",
@@ -169,7 +171,8 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "build-to-unit",
       from: "build",
       to: "test-unit",
-      path: "M 370 72 C 395 72 395 52 420 52",
+      // Explicit SVG paths remain verbatim; this one exercises that API.
+      path: "M 400 102 C 440 102 460 62 500 62",
       label: "compile",
       status: "succeeded",
       metadata: { kind: "dependency" },
@@ -186,6 +189,7 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "unit-to-approval",
       from: "test-unit",
       to: "approve-release",
+      waypoints: [{ x: 700, y: 62 }, { x: 700, y: 170 }],
       label: "pass",
       status: "succeeded",
       metadata: { kind: "dependency" },
@@ -202,7 +206,7 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "integration-to-dead-letter",
       from: "test-integration",
       to: "dead-letter",
-      path: "M 570 194 C 600 230 600 300 640 312",
+      waypoints: [{ x: 700, y: 260 }, { x: 700, y: 350 }],
       label: "dead letter",
       status: "failed",
       metadata: { kind: "retry" },
@@ -211,7 +215,9 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "retry-after-dead-letter",
       from: "dead-letter",
       to: "test-integration",
-      path: "M 715 280 C 700 230 650 190 570 162",
+      // The reverse route has its own waypoints as well as pairwise lane
+      // separation, so its label does not share the outbound midpoint.
+      waypoints: [{ x: 740, y: 330 }, { x: 740, y: 250 }],
       label: "retry",
       status: "failed",
       metadata: { kind: "retry" },
@@ -220,7 +226,7 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "security-to-approval",
       from: "security-scan",
       to: "approve-release",
-      path: "M 570 272 C 610 272 610 194 640 194",
+      waypoints: [{ x: 700, y: 342 }, { x: 700, y: 234 }],
       label: "clear",
       status: "blocked",
       metadata: { kind: "dependency" },
@@ -229,6 +235,7 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "approval-to-staging",
       from: "approve-release",
       to: "deploy-staging",
+      waypoints: [{ x: 960, y: 170 }, { x: 960, y: 50 }],
       label: "release gate",
       status: "pending",
       metadata: { kind: "dependency" },
@@ -245,6 +252,7 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "production-to-verify",
       from: "deploy-production",
       to: "verify-release",
+      waypoints: [{ x: 1280, y: 242 }, { x: 1280, y: 152 }],
       label: "verify",
       status: "pending",
       metadata: { kind: "dependency" },
@@ -253,7 +261,7 @@ export const sdlcFixtureSnapshot: SdlcFixtureSnapshot = {
       id: "verify-to-rollback",
       from: "verify-release",
       to: "rollback",
-      path: "M 1160 164 C 1160 210 1160 240 1155 240",
+      waypoints: [{ x: 1455, y: 242 }],
       label: "rollback",
       status: "cancelled",
       metadata: { kind: "rollback" },
@@ -319,7 +327,8 @@ export interface MountedSdlcFixture extends SdlcFixture {
 
 /**
  * Mount the two representations used by the example and its browser check.
- * The graph remains caller-owned by this fixture and is disposed explicitly.
+ * Both hosts are scroll containers because the fixture deliberately uses
+ * fixed-size SVGs rather than shrinking wide content to fit a narrow host.
  */
 export function mountSdlcFixture(
   interactiveParent: Element,
@@ -334,21 +343,27 @@ export function mountSdlcFixture(
     SdlcFixtureNodeMetadata,
     SdlcFixtureEdgeMetadata
   > | undefined;
+  for (const parent of [interactiveParent, readOnlyParent]) {
+    const style = (parent as Element & { style?: { overflow: string } }).style;
+    if (style !== undefined) style.overflow = "auto";
+  }
   try {
     interactive = mountGraphSvg(fixture.graph, interactiveParent, {
       title: "SDLC-shaped graph fixture",
       description: "Deterministic fixture data with parallel branches and a retry path.",
       instructions: "Arrow keys move between nodes; Shift+arrows pan; +/- zoom; 0 resets.",
-      width: 600,
-      height: 300,
+      width: 640,
+      height: 340,
+      responsive: false,
       windowing: { overscan: 80 },
     });
     readOnly = mountGraphSvg(fixture.graph, readOnlyParent, {
       mode: "static",
       title: "SDLC-shaped graph fixture (read-only)",
       description: "Complete static representation of the deterministic fixture snapshot.",
-      width: 1250,
-      height: 360,
+      width: 1580,
+      height: 450,
+      responsive: false,
     });
   } catch (error) {
     interactive?.dispose();

@@ -296,6 +296,37 @@ test("crossing inferred and explicit edges survive while off-window nodes and ed
   assert.match(staticView.element.querySelector("[data-graph-text-equivalent]")?.textContent ?? "", /Node far-a/);
 });
 
+test("parallel routed crossing edges survive windowing without endpoint nodes", (t) => {
+  const env = setup(t);
+  const graph = createGraph({
+    nodes: [
+      { id: "left", x: -200, y: 0, width: 100, height: 40 },
+      { id: "right", x: 500, y: 0, width: 100, height: 40 },
+      { id: "far-a", x: 0, y: 500, width: 100, height: 40 },
+      { id: "far-b", x: 300, y: 500, width: 100, height: 40 },
+    ],
+    edges: [
+      { id: "cross-a", from: "left", to: "right" },
+      { id: "cross-b", from: "left", to: "right" },
+      { id: "offscreen", from: "far-a", to: "far-b" },
+    ],
+  });
+  const view = mountGraphSvg(graph, env.host, { width: 200, height: 100, windowing: true });
+  t.after(() => {
+    view.dispose();
+    graph.dispose();
+  });
+  assert.deepEqual(nodeIds(env), []);
+  assert.deepEqual(edgeIds(env).sort(), ["cross-a", "cross-b"]);
+  assert.notEqual(
+    edge(env, "cross-a").querySelector("path")?.getAttribute("d"),
+    edge(env, "cross-b").querySelector("path")?.getAttribute("d"),
+  );
+  for (const id of ["cross-a", "cross-b"]) {
+    assert.match(edge(env, id).querySelector("path")?.getAttribute("marker-end") ?? "", /^url\(#.*-arrow\)$/);
+  }
+});
+
 test("focus falls back when its node is culled while selection remains retained", async (t) => {
   const env = setup(t);
   const graph = createGraph({ nodes: [a, { ...b, x: 200 }] });

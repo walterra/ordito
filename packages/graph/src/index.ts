@@ -41,4 +41,25 @@ export type {
   GraphSnapshotSource,
   GraphViewport,
 } from "./types.ts";
-export type { GraphPathBounds, GraphRect, GraphViewBox } from "./geometry.ts";
+export {
+  edgeGeometry,
+  graphEdgeGeometryIntersectsRect,
+  graphEdgeGeometries,
+  graphEdgeIntersectsRect,
+  svgPathMidpoint,
+  svgPathIntersectsRect,
+} from "./geometry.ts";
+export type {
+  EdgeGeometry,
+  GraphEdgeGeometryOptions,
+  GraphPathAnchor,
+  GraphPathBounds,
+  GraphRect,
+  GraphViewBox,
+} from "./geometry.ts";
+export { placeGraphEdgeLabels } from "./labels.ts";
+export type {
+  GraphEdgeLabelContent,
+  GraphEdgeLabelLayout,
+  GraphEdgeLabelLayoutOptions,
+} from "./labels.ts";

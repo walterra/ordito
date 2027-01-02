@@ -46,7 +46,9 @@ graph.dispose(); // idempotent; also runs with the current core effect scope
 - `createGraph(snapshot)` or `createGraph({ snapshot })`, where the snapshot is a plain object, `Signal`, or `Computed`.
 - `createGraph()` for an empty graph.
 
-A snapshot has `nodes` and optional `edges`. Node `x`/`y` are application-supplied world/layout coordinates. `width` and `height` default to 142 and 76. Nodes and edges may carry `label`, `status`, and generic `metadata` values. Edge `from`/`to` references are required; an omitted edge `id` is inferred deterministically as `from->to`. Assign explicit ids when parallel edges need distinct identities. An edge may include a non-empty `path` string for an explicit SVG path; without one, the SVG view infers a straight source-boundary-to-target-boundary path.
+A snapshot has `nodes` and optional `edges`. Node `x`/`y` are application-supplied world/layout coordinates. `width` and `height` default to 142 and 76. Nodes and edges may carry `label`, `status`, and generic `metadata` values. Edge `from`/`to` references are required; an omitted edge `id` is inferred deterministically as `from->to`. Assign explicit ids when parallel edges need distinct identities.
+
+Edges support three routing forms. A non-empty `path` string is an explicit SVG path and is preserved verbatim. Otherwise, optional `waypoints` are application-supplied intermediate world points; the SVG view connects the source boundary, those points, and the target boundary. With neither, the view infers a boundary-to-boundary route and deterministically separates parallel, opposite-direction, and self-loop edges into lanes. If both `path` and `waypoints` are supplied, the explicit path takes precedence and is not lane-adjusted; use waypoints when deterministic separation is desired. `labelPosition` is an exact world-space center override for the edge label/status group, `labelOffset` is a world-space offset from the automatic path anchor, and `labelVisible: false` hides both edge text elements while retaining them in the accessible text equivalent.
 
 `graph.snapshot()`, `graph.nodes()`, and `graph.edges()` are computed reactive collections. `setSnapshot`, `setPosition`, and reactive source updates reconcile by id. Unchanged records retain their identity; changed records are replaced immutably. Selection and hover survive updates while their node remains present and are cleared when that node is removed. Duplicate node/edge ids and unknown edge endpoints throw before the current snapshot is committed. A reactive source remains authoritative: a later source write replaces imperative snapshot/position updates.
 
@@ -109,7 +111,9 @@ view.visibleEdges(); // computed rendered edges, including crossing edges
 view.dispose(); // idempotent; removes the SVG and stops view work
 ```
 
-The view retains one root SVG and reconciles node/edge parts by stable id, so snapshot version changes and window shifts update attributes and text without remounting the whole view. Surviving nodes and edges keep their exact DOM identity; a node that leaves and later re-enters the window gets a new keyed appearance. Nodes use manual `x`/`y`/`width`/`height`; edges use an explicit `path` when supplied or straight boundary-to-boundary inferred geometry otherwise. Labels and statuses are text bindings, not parsed HTML, and statuses include a visible glyph as well as text.
+The view retains one root SVG and reconciles node/edge parts by stable id, so snapshot version changes and window shifts update attributes and text without remounting the whole view. Surviving nodes and edges keep their exact DOM identity; a node that leaves and later re-enters the window gets a new keyed appearance. Nodes use manual `x`/`y`/`width`/`height`; edges use an explicit `path`, application waypoints, or inferred routed geometry. Every edge path has a unique-per-view directed SVG marker arrowhead.
+
+Edge labels and statuses are text bindings, not parsed HTML, and statuses include a visible glyph as well as text. They use a 12px SVG font with a white stroke halo (`paint-order: stroke`). A deterministic spatial-hash collision pass places each label/status group near its route while avoiding earlier labels and node rectangles; exact `labelPosition` overrides are reserved before automatic placement and respected. `edgeSeparation` (default `18` world units) configures pairwise lane spacing and `edgeLabelOffset` (default `10`) configures the automatic route-to-label distance. The geometry and label placement helpers are also exported for custom renderers: `graphEdgeGeometries`, `edgeGeometry`, `graphEdgeGeometryIntersectsRect`, `svgPathMidpoint`, and `placeGraphEdgeLabels`.
 
 ### Interaction and keyboard model
 
@@ -124,11 +128,11 @@ Interactive mode provides an SVG title/description/instructions, named node butt
 
 Interactive views window by default. Set `windowing: false` to render the complete snapshot, or use `windowing: { enabled, overscan }`; the top-level `overscan` option is a shorthand. Overscan is a non-negative **screen-pixel** band around every side of the viewport and is converted to world units using the current scale.
 
-A node is rendered when its rectangle intersects the visible world rectangle plus overscan. View-local hit-testing uses only that rendered candidate array. Inferred edges are retained when their boundary-to-boundary segment crosses the window, even when both endpoint nodes are culled. Explicit SVG paths use conservative path bounds; malformed or unsupported paths are retained conservatively rather than disappearing incorrectly.
+A node is rendered when its rectangle intersects the visible world rectangle plus overscan. View-local hit-testing uses only that rendered candidate array. All edges are routed together before windowing, so inferred curves, parallel lanes, and waypoint polylines are retained when their conservative path bounds cross the window, even when both endpoint nodes are culled. Explicit SVG paths use conservative path bounds; malformed or unsupported paths are retained conservatively rather than disappearing incorrectly.
 
 When the focused node is culled, focus moves to the first rendered node in snapshot order. If no nodes are rendered, focus moves to the root and the root becomes the empty-window tab stop. Selection remains in the graph model while its node exists, even if that node is outside the window; hover is cleared when its node is culled. `focusNode(id)` returns `false` for a culled node. Arrow/Home/End navigation operates on the current rendered window, so Shift+arrows can be used to pan to other nodes.
 
-`mode: "static"` (or `"read-only"`) always renders the complete snapshot, has no tab stops or interaction listeners, and includes a textual node/edge equivalent in an SVG `desc` element.
+`mode: "static"` (or `"read-only"`) always renders the complete snapshot, has no tab stops or interaction listeners, and includes a textual node/edge equivalent in an SVG `desc` element. The root is responsive by default (`responsive: true`, legacy `width:100%;height:auto`). Set `responsive: false` for a fixed `width`x`height` SVG; this prevents a narrow host from shrinking labels. The host must provide scrolling (for example `overflow: auto`) when the fixed SVG is wider or taller than the host—content is not silently clipped or scaled.
 
 A view disposes a graph it created from snapshot/collection input. A caller-supplied `Graph` remains caller-owned and is not disposed by the view. The template/view exposes `element`/`svg`, `graph`, `mode`, `windowing`, `visibleNodes`, `visibleEdges`, `focusNode(id)`, and `hitTest(...)`; the mountable view also exposes `mount(parent)`. Raw `graphSvg` results follow core `mount` disposal semantics (DOM stays mounted), while `GraphSvgView.dispose()` removes the mounted SVG. Pointer capture and every native listener are cleaned up idempotently. During a drag, owner-document listeners provide a fallback when pointer capture is unavailable and are removed on release or disposal.
 
@@ -136,10 +140,13 @@ A view disposes a graph it created from snapshot/collection input. A caller-supp
 
 `examples/sdlc.ts` is a repository-only, deterministic example of the generic
 model and SVG APIs. It contains fixed, workflow-like nodes and edges with
-stable ids, labels, statuses, explicit SVG paths, inferred boundary-to-boundary
-edges, a dead-letter/retry path, and a rollback path. It is fixture data, not a
-Pi Roam adapter or a public package export; the example is intentionally kept
-outside the published `dist`/`src` package entry points.
+stable ids, labels, statuses, wider spacing, explicit SVG paths, inferred
+boundary-to-boundary edges, application waypoint routes, a dead-letter/retry
+path, and a rollback path. Both example hosts are scroll containers and both
+SVGs use `responsive: false`; the static view is 1580×450 rather than being
+scaled down to a narrow host. It is fixture data, not a Pi Roam adapter or a
+public package export; the example is intentionally kept outside the published
+`dist`/`src` package entry points.
 
 From `packages/graph`, the example can mount both representations:
 
@@ -171,6 +178,6 @@ Reactive source subscriptions are owned by an internal `effectScope` and removed
 
 ## Scale and remaining boundaries
 
-The deterministic jsdom suite includes a 1,000-node/999-edge graph and verifies bounded rendered DOM and view-local hit-testing at both ends of the graph. This is the WP3 interaction/scale target. WP4 adds the deterministic SDLC-shaped fixture/example, its documentation, and the initial minor changeset for `@orditojs/graph` (`0.0.0` → `0.1.0`); the package version itself is changed only by the release process.
+The deterministic jsdom suite includes a 1,000-node/999-edge graph and verifies bounded rendered DOM and view-local hit-testing at both ends of the graph, plus routed crossing-edge retention and deterministic label collision placement. Label collision lookup uses a spatial hash rather than scanning every prior label for every candidate. The SOTA increment adds the deterministic SDLC-shaped fixture/example, fixed-size static rendering, directed arrowheads, waypoint/lane routing, haloed labels, and the initial minor changeset for `@orditojs/graph` (`0.0.0` → `0.1.0`); the package version itself is changed only by the release process.
 
-The foundation remains layout-agnostic and has no third-party runtime dependencies; jsdom is a dev-only test dependency. It does not add automatic layout, clustering, workflow versions or semantics, approvals, authorization, credentials, persistence, Pi Roam integration, SSR, or application layout adaptation. Those remain application or follow-up concerns. In particular, the Pi Roam adapter/host integration is intentionally not part of this package increment.
+The foundation remains layout-agnostic and has no third-party runtime dependencies; jsdom and TypeScript are dev-only test/tooling dependencies. It does not add automatic layout, clustering, workflow versions or semantics, approvals, authorization, credentials, persistence, Pi Roam integration, SSR, or application layout adaptation. Those remain application or follow-up concerns. Explicit arc paths are retained conservatively during windowing but use a fallback label anchor because deterministic arc sampling is not implemented. Label collision boxes use deterministic approximate SVG text metrics, so hosts with unusual fonts should use `labelPosition`/`labelOffset` overrides when exact typography matters. In particular, the Pi Roam adapter/host integration is intentionally not part of this package increment.

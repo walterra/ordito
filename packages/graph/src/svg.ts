@@ -21,12 +21,14 @@ import {
 } from "@orditojs/core";
 import { createGraph } from "./model.ts";
 import {
-  edgeGeometry,
-  graphEdgeIntersectsRect,
+  graphEdgeGeometryIntersectsRect,
+  graphEdgeGeometries,
   graphNodeIntersectsRect,
   parseGraphViewBox,
   visibleGraphRect,
+  type EdgeGeometry,
 } from "./geometry.ts";
+import { placeGraphEdgeLabels } from "./labels.ts";
 import { attachGraphSvgInteraction } from "./interaction.ts";
 import type {
   Graph,
@@ -84,6 +86,16 @@ export interface GraphSvgOptions {
   readonly width?: number;
   /** Root SVG height in user units. Defaults to 400. */
   readonly height?: number;
+  /**
+   * Scale the root to its host when true (the legacy default). Set false for
+   * a fixed `width`x`height` SVG; the host should provide overflow scrolling
+   * rather than silently clipping a wide graph.
+   */
+  readonly responsive?: boolean;
+  /** World-unit lane spacing for parallel/opposite edges. Defaults to 18. */
+  readonly edgeSeparation?: number;
+  /** Default world-unit route-to-label offset. Defaults to 10. */
+  readonly edgeLabelOffset?: number;
   /**
    * Visible-node windowing. Interactive views window by default; use
    * `windowing: false` to render the complete snapshot. Static/read-only
@@ -333,6 +345,12 @@ export function graphSvg<N = unknown, E = N>(
   const zoomStep = finiteOption(options.zoomStep ?? 1.2, "zoom step", false);
   const width = options.width ?? 600;
   const height = options.height ?? 400;
+  const responsive = options.responsive ?? true;
+  if (typeof responsive !== "boolean") {
+    throw new TypeError("ordito graph: SVG responsive must be a boolean");
+  }
+  const edgeSeparation = finiteOption(options.edgeSeparation ?? 18, "edge separation");
+  const edgeLabelOffset = finiteOption(options.edgeLabelOffset ?? 10, "edge label offset");
   const viewBoxValue = options.viewBox ?? `0 0 ${width} ${height}`;
   const viewBox = parseGraphViewBox(options.viewBox, width, height);
   const scope = effectScope();
@@ -350,6 +368,7 @@ export function graphSvg<N = unknown, E = N>(
   const descriptionId = options.descriptionId || `${idBase}-description`;
   const instructionsId = options.instructionsId || `${idBase}-instructions`;
   const textEquivalentId = options.textEquivalentId || `${idBase}-text`;
+  const arrowMarkerId = `${idBase}-arrow`;
   const labelledBy = options.ariaLabelledBy || (options.ariaLabel ? undefined : titleId);
   const describedBy = [
     options.ariaDescribedBy,
@@ -374,16 +393,36 @@ export function graphSvg<N = unknown, E = N>(
     const rect = visibleGraphRect(graph.viewport(), viewBox, windowing.overscan);
     return nodes.filter((node) => graphNodeIntersectsRect(node, rect));
   });
+  const edgeGeometries = computed(() => graphEdgeGeometries(graph.edges(), nodesById(), {
+    separation: edgeSeparation,
+    labelOffset: edgeLabelOffset,
+  }));
   const edgeItems = computed(() => {
     const snapshot = graph.snapshot();
     if (!windowing.enabled) return snapshot.edges.slice();
     const rect = visibleGraphRect(graph.viewport(), viewBox, windowing.overscan);
-    return snapshot.edges.filter((edge) => graphEdgeIntersectsRect(edge, nodesById(), rect));
+    const geometries = edgeGeometries();
+    return snapshot.edges.filter((edge) => {
+      const geometry = geometries.get(edge.id);
+      return geometry !== undefined && graphEdgeGeometryIntersectsRect(geometry, rect);
+    });
   });
+  const edgeLabelLayouts = computed(() => placeGraphEdgeLabels(
+    edgeItems(),
+    edgeGeometries(),
+    windowing.enabled ? nodeItems() : graph.nodes(),
+    (edge) => ({
+      label: displayEdgeLabel(edge),
+      status: statusCue(displayStatus(edge)),
+    }),
+  ));
   const viewportTransform = computed(() => {
     const current = graph.viewport();
     return `translate(${current.x} ${current.y}) scale(${current.scale})`;
   });
+  const rootStyle = responsive
+    ? "display:block;width:100%;height:auto"
+    : `display:block;width:${width}px;height:${height}px;max-width:none`;
   // Preserve WP2's single roving node tab stop. The root becomes a tab stop
   // only for an empty window, where it provides keyboard pan/zoom access.
   const rootTabIndex = computed(() => keyboardEnabled && nodeItems().length === 0 ? "0" : undefined);
@@ -523,16 +562,21 @@ export function graphSvg<N = unknown, E = N>(
 
   function renderEdge(id: GraphId): TemplateResult {
     const record = computed(() => edgesById().get(id));
-    const geometry = computed(() => {
+    const geometry = computed<EdgeGeometry>(() => {
       const edge = record();
       return edge === undefined
         ? { path: "", labelX: 0, labelY: 0, start: null, end: null }
-        : edgeGeometry(edge, nodesById());
+        : edgeGeometries().get(id) ?? { path: "", labelX: 0, labelY: 0, start: null, end: null };
     });
+    const layout = computed(() => edgeLabelLayouts().get(id));
     const path = computed(() => geometry().path);
-    const labelX = computed(() => String(geometry().labelX));
-    const labelY = computed(() => String(geometry().labelY));
-    const statusY = computed(() => String(geometry().labelY + 12));
+    const labelX = computed(() => String(layout()?.labelX ?? geometry().labelX));
+    const labelY = computed(() => String(layout()?.labelY ?? geometry().labelY));
+    const statusX = computed(() => String(layout()?.statusX ?? layout()?.labelX ?? geometry().labelX));
+    const statusY = computed(() => String(layout()?.statusY ?? geometry().labelY + 14));
+    const labelVisible = computed(() => layout()?.visible ?? true);
+    const labelVisibilityAttribute = computed(() => labelVisible() ? "true" : "false");
+    const labelDisplay = computed(() => labelVisible() ? undefined : "none");
     const label = computed(() => {
       const edge = record();
       return edge === undefined ? "" : displayEdgeLabel(edge);
@@ -543,10 +587,10 @@ export function graphSvg<N = unknown, E = N>(
     });
     const statusText = computed(() => statusCue(status()));
 
-    return svgPart`<g class="ordito-graph-edge" data-edge-id=${id} data-status=${status} aria-hidden="true">
-      <path class="ordito-graph-edge-path" d=${path} fill="none" stroke="currentColor" stroke-width="1.5"></path>
-      <text class="ordito-graph-edge-label" x=${labelX} y=${labelY} text-anchor="middle" fill="currentColor">${label}</text>
-      <text class="ordito-graph-edge-status" x=${labelX} y=${statusY} text-anchor="middle" fill="currentColor">${statusText}</text>
+    return svgPart`<g class="ordito-graph-edge" data-edge-id=${id} data-status=${status} data-label-visible=${labelVisibilityAttribute} aria-hidden="true">
+      <path class="ordito-graph-edge-path" d=${path} fill="none" stroke="currentColor" stroke-width="1.5" marker-end=${`url(#${arrowMarkerId})`}></path>
+      <text class="ordito-graph-edge-label" x=${labelX} y=${labelY} text-anchor="middle" fill="currentColor" font-size="12" font-family="system-ui, sans-serif" font-weight="500" paint-order="stroke" stroke="white" stroke-width="3" stroke-linejoin="round" display=${labelDisplay}>${label}</text>
+      <text class="ordito-graph-edge-status" x=${statusX} y=${statusY} text-anchor="middle" fill="currentColor" font-size="12" font-family="system-ui, sans-serif" font-weight="500" paint-order="stroke" stroke="white" stroke-width="3" stroke-linejoin="round" display=${labelDisplay}>${statusText}</text>
     </g>`;
   }
 
@@ -567,7 +611,7 @@ export function graphSvg<N = unknown, E = N>(
       viewBox=${viewBoxValue}
       width=${width}
       height=${height}
-      style="display:block;width:100%;height:auto"
+      style=${rootStyle}
       role=${mode === "interactive" ? "group" : "img"}
       aria-labelledby=${labelledBy}
       aria-label=${options.ariaLabel || "Graph"}
@@ -577,10 +621,16 @@ export function graphSvg<N = unknown, E = N>(
       data-graph-windowing=${windowing.enabled ? "true" : "false"}
       data-graph-overscan=${windowing.enabled ? String(windowing.overscan) : undefined}
       data-graph-pan-zoom=${pointerEnabled ? "true" : "false"}
+      data-graph-responsive=${responsive ? "true" : "false"}
     >
       <title id=${titleId}>${title}</title>
       <desc id=${descriptionId}>${description}</desc>
       <desc id=${instructionsId}>${instructions}</desc>
+      <defs>
+        <marker id=${arrowMarkerId} data-graph-arrowhead="true" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+          <path d="M0 0 L10 5 L0 10 Z" fill="context-stroke" stroke="none"></path>
+        </marker>
+      </defs>
       <g class="ordito-graph-viewport" data-graph-viewport="true" transform=${viewportTransform}>
         <g class="ordito-graph-edges" aria-hidden="true">${edgeList}</g>
         <g class="ordito-graph-nodes">${nodeList}</g>
