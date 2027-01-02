@@ -70,6 +70,79 @@ function themeToggle() {
   </button>`;
 }
 
+const formatBytes = (bytes) => {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KiB`;
+  return `${bytes} B`;
+};
+
+const abortReason = (signal) => signal?.reason ?? new Error("Dataset request aborted");
+
+/**
+ * Read a response while reporting byte progress. Streaming responses are
+ * assembled into one ArrayBuffer for decodeTable(); a single chunk keeps its
+ * original buffer whenever possible, preserving the zero-copy decode path.
+ * Responses without a readable body use arrayBuffer() and retain the spinner
+ * until the buffer is ready.
+ */
+async function readResponseBuffer(response, onProgress, abortSignal) {
+  const headerLength = Number(response.headers?.get?.("content-length"));
+  const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const buffer = await response.arrayBuffer();
+    onProgress(buffer.byteLength, Math.max(total, buffer.byteLength));
+    return buffer;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  const cancel = () => {
+    if (typeof reader.cancel !== "function") return;
+    void Promise.resolve(reader.cancel()).catch(() => {});
+  };
+  if (abortSignal?.aborted) {
+    cancel();
+    throw abortReason(abortSignal);
+  }
+  abortSignal?.addEventListener("abort", cancel, { once: true });
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value === undefined) continue;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      chunks.push(chunk);
+      loaded += chunk.byteLength;
+      onProgress(loaded, total);
+    }
+    if (abortSignal?.aborted) throw abortReason(abortSignal);
+    onProgress(loaded, Math.max(total, loaded));
+    if (chunks.length === 0) return new ArrayBuffer(0);
+    if (chunks.length === 1) {
+      const chunk = chunks[0];
+      return chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength
+        ? chunk.buffer
+        : chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength);
+    }
+    const buffer = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+      buffer.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return buffer.buffer;
+  } finally {
+    abortSignal?.removeEventListener("abort", cancel);
+    try {
+      reader.releaseLock?.();
+    } catch {
+      // A cancelled stream can still have a pending read; the reader is
+      // discarded either way.
+    }
+  }
+}
+
 const mountedRoots = new WeakMap();
 const mountedExplorers = new Set();
 
@@ -95,12 +168,40 @@ export function mountExplorer(root, options = {}) {
     throw new Error("mountExplorer() needs a fetch implementation");
   }
 
+  const downloadLoaded = signal(0);
+  const downloadTotal = signal(0);
+  const downloadFraction = computed(() => {
+    const total = downloadTotal();
+    return total > 0 ? Math.min(downloadLoaded() / total, 1) : 0;
+  });
+  const downloadLabel = computed(() => {
+    const loaded = downloadLoaded();
+    const total = downloadTotal();
+    if (total === 0) {
+      return loaded === 0 ? "waiting for download…" : `${formatBytes(loaded)} received`;
+    }
+    return `${formatBytes(loaded)} / ${formatBytes(total)}`;
+  });
+  const downloadIndeterminate = computed(() => downloadTotal() === 0 || downloadLoaded() === 0);
+  let fetchGeneration = 0;
+
   const decodeMs = signal(0);
   const datasetBytes = signal(0);
   const telemetry = resource(async (abortSignal) => {
+    const generation = ++fetchGeneration;
+    downloadLoaded.set(0);
+    downloadTotal.set(0);
     const res = await fetchImpl(dataUrl, { signal: abortSignal });
     if (!res.ok) throw new Error(`data/telemetry.bin: HTTP ${res.status}`);
-    const buffer = await res.arrayBuffer();
+    const buffer = await readResponseBuffer(res, (loaded, total) => {
+      // A refresh or disposal invalidates callbacks from the old request.
+      if (generation !== fetchGeneration || abortSignal.aborted) return;
+      downloadLoaded.set(loaded);
+      downloadTotal.set(total);
+    }, abortSignal);
+    if (generation !== fetchGeneration || abortSignal.aborted) {
+      throw abortReason(abortSignal);
+    }
     datasetBytes.set(buffer.byteLength);
     const t0 = performance.now();
     const decoded = decodeTable(buffer); // zero-copy typed-array views
@@ -153,6 +254,20 @@ export function mountExplorer(root, options = {}) {
           decoding it with <code>decodeTable()</code> into zero-copy
           typed-array columns.
         </p>
+        <div class="loading-progress" data-testid="loading-progress-container" data-indeterminate=${downloadIndeterminate}>
+          <div class="loading-progress-meta">
+            <span class="loading-spinner" data-testid="loading-spinner" aria-hidden="true"></span>
+            <span data-testid="loading-progress-label">${downloadLabel}</span>
+          </div>
+          <progress
+            class="loading-progress-bar"
+            data-testid="loading-progress"
+            max="1"
+            value=${downloadFraction}
+            aria-label="Dataset download progress"
+            aria-valuetext=${downloadLabel}
+          ></progress>
+        </div>
       </div>
     `, root);
   };
@@ -227,6 +342,7 @@ export function mountExplorer(root, options = {}) {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    fetchGeneration += 1;
     disposeStatus();
     disposeExplorer();
     scope.dispose();

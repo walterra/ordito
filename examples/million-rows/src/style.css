@@ -428,6 +428,51 @@ body.million-rows-body {
 .million-rows .loading .btn {
   margin-top: 18px;
 }
+.million-rows .loading-progress {
+  margin-top: 20px;
+}
+.million-rows .loading-progress-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--mr-ink-soft);
+  font: 500 11px/1.4 var(--mr-mono);
+}
+.million-rows .loading-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--mr-hairline-strong);
+  border-top-color: var(--mr-accent);
+  border-radius: 50%;
+  animation: million-rows-spin .8s linear infinite;
+}
+.million-rows .loading-progress-bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mr-panel-2);
+  accent-color: var(--mr-accent);
+}
+.million-rows .loading-progress-bar::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--mr-panel-2);
+}
+.million-rows .loading-progress-bar::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--mr-accent);
+}
+.million-rows .loading-progress-bar::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--mr-accent);
+}
+@keyframes million-rows-spin {
+  to { transform: rotate(360deg); }
+}
 
 @media (max-width: 760px) {
   .million-rows.layout {
@@ -462,6 +507,9 @@ body.million-rows-body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .million-rows .loading-spinner {
+    animation: none;
+  }
   .million-rows * {
     scroll-behavior: auto !important;
     transition: none !important;
