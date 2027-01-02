@@ -1,5 +1,11 @@
 # @orditojs/graph
 
+## 0.1.1
+
+### Patch Changes
+
+- [#191](https://github.com/walterra/ordito/pull/191) [`d465feb`](https://github.com/walterra/ordito/commit/d465feb4bc76dda228c14f70ea73e684467aebb5) - Validate npm trusted publishing and complete the 0.1.1 release validation.
+
 ## 0.1.0
 
 ### Minor Changes
